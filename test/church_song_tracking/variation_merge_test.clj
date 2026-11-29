@@ -41,6 +41,10 @@
          planned (merge/plan ds input false)]
     (is (= 1 (count (merge/groups ds nil))))
     (is (= 200 (:status (admin/app {:request-method :get :uri "/variations/merge" :headers {}}))))
+    (let [response (admin/app {:request-method :get :uri "/variations/merge"
+                               :query-string "q=no-such-variation" :headers {}})]
+     (is (= 200 (:status response)))
+     (is (str/includes? (:body response) "No matching duplicate variation names.")))
     (is (str/includes? (:body (admin/variation-merge-confirmation {:params input} planned)) "Confirm and merge variations"))
     (is (thrown? clojure.lang.ExceptionInfo (merge/merge! (dissoc input "confirm"))))
     (is (= v1 (merge/merge! input)))

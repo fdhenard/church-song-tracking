@@ -557,7 +557,8 @@ async function enableReviewAutocomplete() {
 enableReviewAutocomplete();
 
 function reviewServiceDate(title) {
-  const match = title.match(/^\s*livestream\s*[:\-]?\s*(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})(?!\d)/i);
+  const match = title.match(/^\s*(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})\s*$/)
+    || title.match(/\blive\s*stream\s*[:\-]?\s*(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})(?!\d)/i);
   if (!match) return '';
   const month = Number(match[1]), day = Number(match[2]);
   const year = Number(match[3]) + (match[3].length === 2 ? 2000 : 0);

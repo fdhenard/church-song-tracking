@@ -35,6 +35,27 @@
     (is (= 200 (:status response)))
     (is (str/includes? (:body response) "No matching duplicate song titles."))))))
 
+(deftest matches-a-standalone-ocr-bar-in-a-song-title
+ (temporary-db
+  (fn []
+   (let [ds (db/get-datasource)
+         title "My Worth Is Not In What I Own"
+         ocr-title "My Worth Is Not In What | Own"
+         artist "Graham Kendrick; Keith & Kristyn Getty"
+         retained (insert! :song {:name title :artist artist})
+         duplicate (insert! :song {:name ocr-title :artist artist})
+         songs (merge/candidates ds retained)
+         input {"candidate" (mapv (comp str :id) songs) "source" (mapv str [retained duplicate])
+                "retained" (str retained) "name" title "artist" artist
+                "version" (merge/version ds songs) "confirm" "yes"}
+         response (admin/app {:request-method :get :uri "/songs/merge"
+                              :query-string (str "group=" retained) :headers {}})]
+    (is (= [#{retained duplicate}] (mapv #(set (map :id %)) (merge/groups ds))))
+    (is (= 200 (:status response)))
+    (is (str/includes? (:body response) ocr-title))
+    (is (= retained (merge/merge! input)))
+    (is (= retained (merge/find-song-id ds ocr-title artist)))))))
+
 (deftest preserves-references-and-consolidates-only-identical-variations
  (temporary-db
   (fn []

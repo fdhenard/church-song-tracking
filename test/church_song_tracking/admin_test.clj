@@ -12,6 +12,17 @@
   (let [dir (java.nio.file.Files/createTempDirectory "admin-test" (make-array java.nio.file.attribute.FileAttribute 0))]
     (with-redefs [config/get-db-path #(str dir "/songs")]
       (ingest/initial-ingest {:path "resources/Church Songs Played - Sheet1.csv"})
+      (let [ds (db/get-datasource)
+            performances (admin/rows ds "performances")
+            by-variation (group-by :song_variation_id performances)
+            [variation-id history] (apply max-key (comp count val) by-variation)
+            service-dates (into {} (map (juxt :id (comp str :date))) (admin/rows ds "services"))
+            sorted (sort-by (juxt (comp service-dates :church_service_id) :church_service_id
+                                  (comp - :order_in_service) (comp - :id))
+                            #(compare %2 %1) history)
+            body (:body (admin/app {:request-method :get :uri (str "/variations/" variation-id)}))]
+        (is (= (mapv (comp str :id) sorted) (mapv second (re-seq #"href=\"/performances/(\d+)\"" body))))
+        (is (.contains body (str "href=\"/services/" (:church_service_id (first sorted)) "\""))))
       (doseq [entity (keys admin/entities)]
         (is (= 200 (:status (admin/app {:request-method :get :uri (str "/" entity) :headers {}}))))
         (is (= 200 (:status (admin/edit-page (request entity "new" {}))))))
@@ -27,6 +38,45 @@
                                                      (java.net.URLEncoder/encode token "UTF-8")) "UTF-8"))})]
         (is (= 303 (:status response))))
       (is (= 404 (:status (admin/app {:request-method :get :uri "/missing" :headers {}}))))
+      (let [ds (db/get-datasource)
+            song (:id (first (admin/rows ds "songs")))
+            path "/variations/guitar-review"
+            page #(admin/app {:request-method :get :uri path :headers {}})
+            ids (mapv (fn [[name guitar]]
+                        (:id (sql/insert! ds :song_variation
+                               {:song_id song :variation_name name :prominent_electric_guitar guitar}
+                               admin/opts)))
+                      [["Guitar review A" nil] ["Guitar review B" nil] ["Guitar already decided" false]])
+            form (page)
+            token (second (re-find #"name=\"__anti-forgery-token\"[^>]*value=\"([^\"]+)\"" (:body form)))
+            cookies (get-in form [:headers "Set-Cookie"])
+            cookie (first (str/split (if (string? cookies) cookies (first cookies)) #";"))
+            save (fn [id guitar link]
+                   (admin/app {:request-method :post :uri path
+                               :headers {"cookie" cookie "content-type" "application/x-www-form-urlencoded"}
+                               :body (java.io.ByteArrayInputStream.
+                                       (.getBytes (str "variation-id=" id "&guitar=" guitar "&example_link="
+                                                       (java.net.URLEncoder/encode link "UTF-8") "&__anti-forgery-token="
+                                                       (java.net.URLEncoder/encode token "UTF-8")) "UTF-8"))}))]
+        (is (= 200 (:status form)))
+        (is (str/includes? (:body form) "Guitar review A"))
+        (is (str/includes? (:body form) "Guitar review B"))
+        (is (not (str/includes? (:body form) "Guitar already decided")))
+        (is (= 422 (:status (save (first ids) "true" "ftp://example.com"))))
+        (is (nil? (:prominent_electric_guitar (admin/record ds "variations" (first ids)))))
+        (is (= 303 (:status (save (first ids) "review" "https://example.com/demo"))))
+        (is (str/includes? (:body (page)) "Guitar review A"))
+        (is (= "https://example.com/demo" (:example_link (admin/record ds "variations" (first ids)))))
+        (is (= 303 (:status (save (first ids) "true" "https://example.com/new-demo"))))
+        (is (not (str/includes? (:body (page)) "Guitar review A")))
+        (is (= 303 (:status (save (second ids) "review" "https://example.com/demo"))))
+        (is (= 303 (:status (save (second ids) "false" ""))))
+        (is (not (str/includes? (:body (page)) "Guitar review B")))
+        (is (= 303 (:status (save (first ids) "false" ""))))
+        (is (= ["https://example.com/new-demo" nil]
+               (mapv #(:example_link (admin/record ds "variations" %)) (take 2 ids))))
+        (is (= [true false false]
+               (mapv #(:prominent_electric_guitar (admin/record ds "variations" %)) ids))))
       (is (= 422 (:status (admin/save! (request "people" "new" {"name" " "})))))
       (let [response (admin/save! (request "people" "new" {"name" "<script>alert(1)</script>" "id" "1"}))
             location (get-in response [:headers "Location"])

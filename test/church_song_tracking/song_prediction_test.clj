@@ -40,7 +40,10 @@
 (deftest options-validation
   (is (= #{1 2} (:tag-ids (prediction/parse-options available {"tags" ["1" "2"]}))))
   (is (= #{1} (:tag-ids (prediction/parse-options available {"tags" "1"}))))
-  (doseq [params [{"leader" "oops"} {"leader" "999"} {"holiday" "999"} {"tags" ["999"]}]]
+  (is (= java.time.DayOfWeek/SUNDAY
+         (.getDayOfWeek (:service-date (prediction/parse-options available {})))))
+  (doseq [params [{"leader" "oops"} {"leader" "999"} {"holiday" "999"} {"tags" ["999"]}
+                  {"service_date" "2026-02-30"}]]
     (is (thrown? clojure.lang.ExceptionInfo (prediction/parse-options available params)))))
 (deftest database-and-page
   (let [dir (java.nio.file.Files/createTempDirectory "song-prediction" (make-array java.nio.file.attribute.FileAttribute 0))]
@@ -68,12 +71,31 @@
         (is (= 1 (:service-count report)))
         (is (= 1 (count (:songs report))))
         (is (some #(str/includes? % "1 of 1") (:reasons (first (:songs report)))))
-        (let [page (admin/app {:request-method :get :uri "/predictions" :query-string (str "predict=1&leader=" leader) :headers {}})]
+        (let [page (admin/app {:request-method :get :uri "/predictions" :query-string (str "predict=1&service_date=2026-01-22&leader=" leader) :headers {}})]
           (is (= 200 (:status page)))
           (is (str/includes? (:body page) "Example song"))
+          (is (str/includes? (:body page) "Played 21 days before this service"))
+          (is (str/includes? (:body page) "Score breakdown · 2.50 points"))
+          (is (str/includes? (:body page) "Leader usage 2.00"))
           (is (str/includes? (:body page) "Fewer than 10")))
         (is (= 422 (:status (admin/prediction-page {:params {"leader" "invalid"}}))))
         (is (= 200 (:status (admin/prediction-page {:params {}}))))))))
+(deftest cooldown-affects-only-frequency-and-excludes-current-and-future-services
+  (let [dated-services (mapv #(assoc %1 :date %2) services ["2026-01-01" "2026-01-23" "2026-01-24"])
+        predict (fn [date]
+                  (prediction/rank-songs songs dated-services {1 #{2} 2 #{1} 3 #{3}}
+                                         {2 #{1}} available
+                                         (merge input {:leader 1 :tag-ids #{1}
+                                                       :service-date (java.time.LocalDate/parse date)})))
+        active (predict "2026-01-22")
+        expired (predict "2026-01-23")]
+    (is (= [2] (mapv :id active) (mapv :id expired)))
+    (is (= 5.5 (:score (first active))))
+    (is (= 8.0 (:score (first expired))))
+    (is (= {:overall 0.5 :leader 2.0 :tags 3}
+           (select-keys (:points (first active)) [:overall :leader :tags])))
+    (is (some #(str/includes? % "Played 21 days") (:reasons (first active))))
+    (is (not-any? #(str/includes? % "cooldown") (:reasons (first expired))))))
 (deftest top-ten-limit
   (let [catalog (mapv #(hash-map :id % :name (str "Song " %) :artist "Writer") (range 20))]
     (is (= 10 (count (prediction/rank-songs catalog [{:id 1}] {1 (set (range 20))} {} available input))))))

@@ -4,6 +4,7 @@
             [church-song-tracking.song-tags :as song-tags]
             [church-song-tracking.library-cleanup :as library-cleanup]
             [church-song-tracking.song-statistics :as song-statistics]
+            [church-song-tracking.practice :as practice]
             [church-song-tracking.song-prediction :as prediction]
             [church-song-tracking.record-merge :as record-merge]
             [church-song-tracking.song-merge :as song-merge]
@@ -93,6 +94,7 @@
                                    [:a {:href (url key nil) :class (when (= key entity) "active")} (:label (entities key))])
                             [:a {:href "/predictions" :class (when (= entity "predictions") "active")} "Song prediction"]
                             [:a {:href "/statistics" :class (when (= entity "statistics") "active")} "Song statistics"]
+                            [:a {:href "/practice" :class (when (= entity "practice") "active")} "Practice Queue"]
                             [:a {:href "/imports" :class (when (= entity "imports") "active")} "Import services"]]]
                     [:main [:header [:span.eyebrow "WORSHIP LIBRARY"] [:span.local "Local admin"]]
                      content]]]))})
@@ -100,6 +102,8 @@
 (defn display-value [conn [_ _ type] value]
   (cond (= type "variations") (when value (let [row (record conn type value)]
                                            (str (:name (record conn "songs" (:song_id row))) " · " (:variation_name row))))
+        (= type :service-link) (when value [:a {:href (url "services" value)}
+                                             (label-for "services" (record conn "services" value))])
         (string? type) (when value (label-for type (record conn type value)))
         (= type :musical-key) (musical-key/label value)
         (= type :nullable-boolean) (variation/guitar-label value)
@@ -373,7 +377,7 @@
                    [:td (:song_artist first-choice)] [:td (:variation_name first-choice)] [:td (count group)]
                    [:td (reduce + (map :performance_count group))]
                    [:td [:a.button.secondary {:href (variation-merge-link (:id first-choice))} "Compare and merge"]]])
-                [[:tr [:td {:colspan 6} "No matching duplicate variation names."]]])]]]))
+                [:tr [:td {:colspan 6} "No matching duplicate variation names."]])]]]))
          (if (< (count candidates) 2)
            [:p.notice "No duplicate variations remain for this selection. "
             (when anchor [:a {:href (str "/variations/" (:id anchor))} "Open current variation"])
@@ -824,10 +828,13 @@
             result (when submitted (prediction/report ds available input))]
         (page "predictions" "Song prediction"
           [:h1 "Song prediction"]
-          [:p "Choose the emphasis for Sunday to rank up to 10 songs from your library. All inputs are optional; leaving them blank uses overall service history."]
+          [:p "Rank up to 10 songs for the selected service date. Add a leader or service details to refine the results."]
           [:form.card {:method "get" :action "/predictions"}
            [:input {:type "hidden" :name "predict" :value "1"}]
            [:div.fields
+            [:label.field {:for "prediction-service-date"} [:span "Service date"]
+             [:input {:id "prediction-service-date" :type "date" :name "service_date"
+                      :value (str (:service-date input))}]]
             (for [[key label rows empty-label] [["leader" "Song leader" (:leaders available) "Any leader"]
                                                 ["holiday" "Holiday (optional)" (:holidays available) "No holiday emphasis"]]]
               [:label.field {:for (str "prediction-" key)} [:span label]
@@ -855,10 +862,18 @@
              [:p {:role "status"} (case (:ai-status result) :on "AI matching is on. Related sermon themes contribute to ranking."
                                                         :unavailable (str "AI unavailable: " (:ai-error result) " Showing local-only predictions.")
                                                         "AI matching is off. Local-only predictions; no API calls.")]
-             [:p (str "Ranked using " (:service-count result) " recorded services. Rankings are relative, not percentage probabilities.")]
+             [:p (str "Ranked using " (:service-count result) " recorded services before " (:service-date input) ".")]
              (if (seq (:songs result))
                [:ol (for [song (:songs result)]
                       [:li [:p [:a {:href (str "/songs/" (:id song))} [:strong (:name song)]] " · " (:artist song)]
+                       [:details
+                        [:summary (format "Score breakdown · %.2f points" (double (:score song)))]
+                        [:ul (for [[factor label] [[:overall "Overall usage"] [:leader "Leader usage"]
+                                                   [:holiday "Holiday history"] [:tags "Matching tags"]
+                                                   [:title "Sermon title"] [:scripture "Scripture"] [:ai "AI theme match"]]
+                                   :let [points (get-in song [:points factor])]
+                                   :when (pos? points)]
+                               [:li (format "%s %.2f" label (double points))])]]
                        [:ul (for [reason (:reasons song)] [:li reason])]
                        (when-let [id (:related-sermon-id song)] [:a {:href (str "/services/" id)} "View related past service"])])]
                [:p "No songs have supporting history or matching tags yet. Record services or tag songs, then try again."])
@@ -866,59 +881,262 @@
           [:section.card [:h2 "How predictions work"]
            [:p "Leader usage and matching tags carry the most weight, followed by holiday history, sermon title word matches, and scripture matches. Overall song usage provides a baseline. Reprises and different variations count as one song per service."]
            [:p "Scripture matching recognizes the same book and chapter, with a smaller boost for the same book. Use full book names consistently. Local title matching uses shared words. Optional AI matching uses semantic similarity to connect sermons with related themes even when their wording differs."]
-           [:p "Tags and holidays boost rankings rather than filter songs out. New tagged songs can appear without performance history. Predictions have not yet been tested against past Sundays; incomplete history and tags affect results. Recent usage is included in overall history, without a separate rotation adjustment."]]))
+           [:p (str "If any variation of a song was played in the " prediction/cooldown-days
+                    " days before the selected service, its overall and leader usage points are halved. Holiday, tag, and sermon matches still receive full points.")]
+           [:p "Tags and holidays can boost rankings. New tagged songs can appear without performance history. Incomplete history and tags affect results."]]))
       (catch clojure.lang.ExceptionInfo e
         (assoc (page "predictions" "Song prediction" [:h1 "Song prediction"] [:p.error (.getMessage e)]
                      [:a {:href "/predictions"} "Return to song prediction"]) :status 422)))))
 
+(defn practice-page
+  ([req] (practice-page req nil))
+  ([req error]
+   (let [today (java.time.LocalDate/now)
+         rows (practice/queue (db/get-datasource) today)]
+     (page "practice" "Practice Queue"
+       [:h1 "Practice Queue"]
+       [:p [:a.button.secondary {:href "/practice/history"} "All practice logs"]]
+       [:p "Ranked by time since practice (45%), prominent electric guitar (30%), and services in the past six months (25%). The time bonus reaches its maximum after 90 days or when no practice is logged. The most-played variation sets the scale for recent service points."]
+       [:p (str "Recent service points are halved through day " practice/cooldown-days
+                " after the song was played in any variation.")]
+       (when error [:p.error {:role "alert"} error])
+       (when (and (not error) (= "saved" (get-in req [:params "notice"])))
+         [:p.notice {:role "status"} "Practice logged."])
+       (if (seq rows)
+         [:div.table-wrap
+          [:table
+           [:thead [:tr [:th "Song variation"] [:th "Prominent electric guitar"]
+                    [:th "Last practiced"] [:th "Recent services"] [:th "Score breakdown"] [:th "Practice actions"]]]
+           [:tbody
+            (for [{:keys [id name artist variation_name prominent_electric_guitar
+                          last_practiced days-since-practice service_count score
+                          practice-points guitar-points frequency-points cooldown? last_played]} rows]
+              [:tr
+               [:td [:a {:href (url "variations" id)} (str name " · " variation_name)] [:div.muted artist]]
+               [:td (case prominent_electric_guitar true "Yes" false "No" "Unknown")]
+               [:td (if last_practiced
+                      (str last_practiced " (" (if (zero? days-since-practice)
+                                                   "today"
+                                                   (str days-since-practice " days ago")) ")")
+                      "No practice logged")]
+               [:td service_count]
+               [:td [:details
+                     [:summary (format "%.1f / 100" score)]
+                     [:ul
+                      [:li (format "Time since practice %.1f / 45" practice-points)]
+                      [:li (str "Prominent electric guitar " guitar-points " / 30")]
+                      [:li (format "Recent services %.1f / 25" frequency-points)
+                       (when cooldown?
+                         [:div.muted (str "Halved during cooldown. Song last played " last_played ".")])]]]]
+               [:td [:form.practice-actions {:method "post" :action "/practice"}
+                     (token)
+                     [:input {:type "hidden" :name "variation_id" :value id}]
+                     [:input {:type "date" :name "practiced_on" :required true
+                              :value (str today) :max (str today)
+                              :aria-label (str "Practice date for " name " · " variation_name)}]
+                     [:button "Log practice"]]
+                [:a {:href (str "/practice/" id)
+                     :aria-label (str "View history for " name " · " variation_name)}
+                 "View history"]]])]]]
+         [:p "Add a song variation to start your practice queue."])))))
+
+(defn save-practice! [req]
+  (try
+    (let [{:strs [variation_id practiced_on]} (:params req)]
+      (practice/log! (db/get-datasource) (java.time.LocalDate/now) variation_id practiced_on))
+    (redirect "/practice?notice=saved")
+    (catch clojure.lang.ExceptionInfo e
+      (assoc (practice-page req (.getMessage e)) :status 422))))
+
+(defn practice-history-page
+  ([req] (practice-history-page req nil))
+  ([req error]
+   (let [requested (get-in req [:path-params :id])
+         all? (= "history" requested)
+         id (some-> requested parse-long)
+         ds (db/get-datasource)
+         row (when id (record ds "variations" id))]
+     (if (or all? row)
+       (let [song (when row (record ds "songs" (:song_id row)))
+             entries (if all? (practice/all-history ds) (practice/history ds id))
+             title (if all? "All Practice Logs" "Practice History")]
+         (cond->
+           (page "practice" title
+             [:p [:a.back {:href "/practice"} "Back to Practice Queue"]]
+             [:h1 title]
+             (when row [:p (str (:name song) " · " (:variation_name row) " · " (:artist song))])
+             (when error [:p.error {:role "alert"} error])
+             (when (and (not error) (= "deleted" (get-in req [:params "notice"])))
+               [:p.notice {:role "status"} "Practice entry deleted."])
+             (if (seq entries)
+               [:div.table-wrap
+                [:table
+                 [:thead [:tr [:th {:scope "col"} "Practice date"]
+                          (when all? [:th {:scope "col"} "Song variation"])
+                          [:th {:scope "col"} "Action"]]]
+                 [:tbody
+                  (for [{:keys [practiced_on song_variation_id name artist variation_name]} entries]
+                    [:tr [:td (str practiced_on)]
+                     (when all?
+                       [:td [:a {:href (str "/practice/" song_variation_id)} (str name " · " variation_name)]
+                        [:div.muted artist]])
+                     [:td [:form {:method "post" :action (str "/practice/" requested)}
+                           (token)
+                           (when all? [:input {:type "hidden" :name "variation_id" :value song_variation_id}])
+                           [:input {:type "hidden" :name "practiced_on" :value (str practiced_on)}]
+                           [:button.danger-button
+                            {:aria-label (str "Delete practice entry for " practiced_on
+                                              (when all? (str " · " name " · " variation_name)))}
+                            "Delete entry"]]]])]]]
+               [:p "No practice logged."]))
+           error (assoc :status 422)))
+       (assoc (page "practice" "Practice History"
+                [:h1 "Practice History"] [:p "Song variation unavailable."]
+                [:a {:href "/practice"} "Back to Practice Queue"])
+              :status 404)))))
+
+(defn delete-practice! [req]
+  (let [requested (get-in req [:path-params :id])
+        all? (= "history" requested)
+        id-param (if all? (get-in req [:params "variation_id"]) requested)
+        id (when (string? id-param) (parse-long id-param))]
+    (if id
+      (try
+        (if (practice/delete-log! (db/get-datasource) id (get-in req [:params "practiced_on"]))
+          (redirect (str "/practice/" (if all? "history" id) "?notice=deleted"))
+          (practice-history-page req "That practice entry is no longer available."))
+        (catch clojure.lang.ExceptionInfo e
+          (practice-history-page req (.getMessage e))))
+      (practice-history-page req "Choose a practice entry from the history."))))
+
 (defn statistics-page [req]
   (let [ds (db/get-datasource) options (song-statistics/leaders ds)
         requested (get-in req [:params "leader"] "")
+        guitar (get-in req [:params "guitar"] "")
         leader (when (seq requested) (parse-long requested))]
     (try
       (when (and (seq requested) (not (and leader (pos? leader))))
         (throw (ex-info "Choose a worship leader from the list." {})))
-      (let [{:keys [songs totals]} (song-statistics/report ds leader)
+      (let [{:keys [songs totals]} (song-statistics/report ds leader guitar)
             selected (first (filter #(= leader (:id %)) options))]
         (page "statistics" "Song usage statistics"
           [:h1 "Song usage statistics"]
-          [:p "Top 20 songs across all variations, with an optional worship-leader filter."]
           [:form.card.statistics-filter {:method "get" :action "/statistics"}
            [:label.field {:for "statistics-leader"} [:span "Worship leader"]
             [:select {:id "statistics-leader" :name "leader"}
              [:option {:value ""} "All worship leaders"]
              (for [row options] [:option {:value (:id row) :selected (= leader (:id row))} (:name row)])]]
+           [:label.field {:for "statistics-guitar"} [:span "Prominent electric guitar"]
+            [:select {:id "statistics-guitar" :name "guitar"}
+             [:option {:value ""} "All guitar settings"]
+             (for [[value label] [["true" "Yes"] ["false" "No"] ["review" "Review"]]]
+               [:option {:value value :selected (= guitar value)} label])]]
            [:div.actions [:button "Show statistics"] [:a.button.secondary {:href "/statistics"} "Reset filters"]]]
           [:h2 (if selected (str "Top 20 · " (:name selected)) "Top 20 · all worship leaders")]
           [:p (str (:services totals) " recorded services · " (:performances totals) " performances · " (:songs totals) " distinct songs")]
-          [:p.muted "Only saved services with at least one recorded song are counted; unapproved import drafts are excluded. Songs with different authors remain separate unless merged in the library."]
+          [:p.muted "Counts include saved services with at least one performance matching the filters. Songs with different authors remain separate unless merged in the library."]
           [:div.table-wrap [:table [:thead [:tr [:th "Rank"] [:th "Song / author"] [:th "Services used"] [:th "Repeat services"] [:th "Performances"] [:th "Historical selection rate"] [:th "Last used"]]]
            [:tbody (if (seq songs)
              (for [[i song] (map-indexed vector songs)]
                [:tr [:td (inc i)] [:td [:a {:href (str "/songs/" (:id song))} [:strong (:name song)]] [:br] (:artist song)]
                 [:td (:services song)] [:td (:repeats song)] [:td (:performances song)]
                 [:td (format "%.1f%%" (double (:selection-rate song)))] [:td (str (:last_used song))]])
-             [[:tr [:td.empty {:colspan 7} "No song performances recorded for this selection."]]])]]]
+             [:tr [:td.empty {:colspan 7} "No song performances recorded for this selection."]])]]]
           [:section.card [:h2 "How to read these numbers"]
-           [:p "Songs are ranked by the number of distinct services in which they were used. Ties use performance count, latest use, then song title and author. All variations of a song count together; a reprise in the same service adds a performance but does not add another service use."]
+           [:p "Songs are ranked by the number of distinct services in which they were used. Ties use performance count, latest use, then song title and author. Matching variations of a song count together. A reprise adds a performance and counts toward the same service use."]
            [:p "Repeat services counts uses after the first service: five services means four repeats."]
            [:p "Historical selection rate is services using the song divided by all recorded services in the selected group. For example, 10 of 40 services is 25%. This is a baseline estimate of selection again if the past pattern continues, not a forecast or a guarantee. Rates do not add to 100% because a service includes several songs."]
            [:p.muted "The estimate does not yet account for recency, season, holidays, missions conferences, or sermon topics. Small histories and incomplete records can make it unreliable."]]))
       (catch clojure.lang.ExceptionInfo e
         (assoc (page "statistics" "Song statistics" [:h1 "Song usage statistics"] [:p.error (.getMessage e)] [:a {:href "/statistics"} "Reset filters"]) :status 422)))))
 
+(def guitar-review-path "/variations/guitar-review")
+
+(defn http-link? [value]
+  (boolean (re-matches #"https?://[^\s]+" value)))
+
+(defn guitar-review-page
+  ([req] (guitar-review-page req nil))
+  ([req error]
+   (let [variations (sql/query (db/get-datasource)
+                     ["select v.*, s.name as song_name, s.artist as song_artist
+                       from song_variation v join song s on s.id = v.song_id
+                       where v.prominent_electric_guitar is null
+                       order by lower(s.name), s.artist, v.variation_name, v.id"] opts)]
+     (page "variations" "Prominent electric guitar review"
+       [:a.back {:href "/variations"} "← Variations"]
+       [:h1 "Prominent electric guitar review"]
+       (when error [:p.notice {:role "alert"} error])
+       (if (seq variations)
+         [:div.table-wrap
+          [:table
+           [:thead [:tr [:th "Song"] [:th "Artist"] [:th "Variation"] [:th "Key"]
+                    [:th "Example"] [:th "Prominent electric guitar"]]]
+           [:tbody
+            (for [{:keys [id song_name song_artist variation_name musical_key example_link]} variations
+                  :let [submitted (when (and error (= (str id) (get-in req [:params "variation-id"])))
+                                    (:params req))
+                        submitted-link (get submitted "example_link")
+                        submitted-guitar (get submitted "guitar")]]
+              [:tr
+               [:td song_name] [:td song_artist]
+               [:td [:a {:href (url "variations" id)} variation_name]]
+               [:td (musical-key/label musical_key)]
+               [:td
+                [:input {:type "url" :name "example_link"
+                         :value (if (string? submitted-link) submitted-link (or example_link ""))
+                         :form (str "guitar-review-" id)
+                         :aria-label (str "Example link for " song_name " · " variation_name)}]
+                (when (http-link? (or example_link ""))
+                      [:a {:href example_link :target "_blank" :rel "noopener noreferrer"} "Open example"])]
+               [:td [:form.actions {:method "post" :action guitar-review-path :id (str "guitar-review-" id)}
+                     (token)
+                     [:input {:type "hidden" :name "variation-id" :value id}]
+                     [:select {:name "guitar" :aria-label (str "Prominent electric guitar for " song_name " · " variation_name)}
+                      (variation/guitar-options (if (#{"true" "false"} submitted-guitar) submitted-guitar "review"))]
+                     [:button "Save"]]]])]]]
+         [:p "No variations need guitar review."])))))
+
+(defn save-guitar-review! [req]
+  (let [id-param (get-in req [:params "variation-id"])
+        id (when (string? id-param) (parse-long id-param))
+        guitar (get-in req [:params "guitar"])
+        link-param (get-in req [:params "example_link"])
+        link (when (string? link-param) (str/trim link-param))
+        error (cond
+                (not (and id (pos? id) (#{"review" "true" "false"} guitar)))
+                "Choose Yes, No, or Review for a variation."
+
+                (not (and (some? link) (or (str/blank? link) (http-link? link))))
+                "Enter an HTTP or HTTPS example link, or leave it blank.")]
+    (if error
+      (assoc (guitar-review-page req error) :status 422)
+      (do
+        (jdbc/execute-one! (db/get-datasource)
+          ["update song_variation set prominent_electric_guitar = ?, example_link = ?
+            where id = ? and prominent_electric_guitar is null"
+           (variation/parse-guitar guitar) (not-empty link) id])
+        (redirect guitar-review-path)))))
+
 (defn list-page [req]
   (let [entity (get-in req [:path-params :entity]) config (entities entity)]
     (if-not config (assoc (page nil "Not found" [:h1 "Page not found"]) :status 404)
       (with-open [conn (jdbc/get-connection (db/get-datasource))]
         (let [q (get-in req [:params "q"] "")
+              song-titles (when (= entity "variations")
+                            (into {} (map (juxt :id (comp str/lower-case :name)))
+                                  (rows conn "songs")))
               records (->> (rows conn entity)
                            (filter (fn [row]
                                      (let [text (str (str/join " " (map #(display-value conn % (get row (first %))) (:fields config)))
                                                      (when (= entity "songs")
                                                        (str " " (str/join " " (map :name (song-tags/for-song conn (:id row)))))))]
                                        (str/includes? (str/lower-case text) (str/lower-case q)))))
-                           (sort-by #(if (= entity "services") (str (:date %)) (:id %))))
+                           (sort-by (case entity
+                                      "services" #(str (:date %))
+                                      "songs" (juxt (comp str/lower-case :name) :id)
+                                      "variations" (juxt #(get song-titles (:song_id %) "") :id)
+                                      :id)))
               records (if (= entity "services") (reverse records) records)
               columns (cond
                         (= entity "services") [[:date "Date" :date] [:vimeo_video_title "Livestream name" :text] [:is_merged "Recording sources" :boolean] [:sermon_title "Sermon" :text] [:preacher_id "Preacher" "people"] [:song_leader_id "Song leader" "people"]]
@@ -936,6 +1154,7 @@
                 (when (= entity "songs") [:p [:a.button.secondary {:href "/songs/merge"} "Merge duplicate songs"]])
                 (when (= entity "songs") [:p [:a.button.secondary {:href "/statistics"} "Song usage statistics"]])
                 (when (= entity "variations") [:p [:a.button.secondary {:href "/variations/merge"} "Merge duplicate variations"]])
+                (when (= entity "variations") [:p [:a.button.secondary {:href guitar-review-path} "Review prominent electric guitar"]])
                 (when (#{"songs" "variations"} entity) [:p [:a.button.secondary {:href (str "/" entity "/unused")} (str "Clean up unused " entity)]])
                 [:form.search {:method "get"} [:input {:name "q" :placeholder (str "Search " (str/lower-case (:label config)) "…") :value q :aria-label "Search"}]
                  [:button.secondary "Search"]]
@@ -976,6 +1195,16 @@
                (let [variation-ids (set (map :id (filter #(= id (:song_id %)) (rows conn "variations"))))]
                  (table-view conn "performances" (filter #(variation-ids (:song_variation_id %)) (rows conn "performances"))
                              [[:church_service_id "Service" "services"] [:order_in_service "Order" :number]]))]
+      "variations" [:section [:h2 "Performance history"]
+                    (table-view conn "performances"
+                      (sql/query conn ["select p.* from song_performance p
+                                       join church_service s on s.id = p.church_service_id
+                                       where p.song_variation_id = ?
+                                       order by s.date desc, s.id desc, p.order_in_service, p.id" id] opts)
+                      [[:church_service_id "Service" :service-link]
+                       [:order_in_service "Order" :number] [:musical_key "Key" :musical-key]
+                       [:time_in_service_vimeo "Vimeo time" :text]
+                       [:time_in_service_youtube "YouTube time" :text]])]
       nil)))
 
 (defn archived-title-panel [entity row]
@@ -1073,7 +1302,7 @@
                         (= type :date) (try (java.time.LocalDate/parse value) (catch Exception _ (throw (ex-info "Enter a valid date." {}))))
                         (or (= type :number) (string? type)) (let [n (parse-long value)]
                             (when-not (and n (pos? n)) (throw (ex-info (str label " must be a positive number.") {}))) n)
-                        (= type :url) (do (when-not (re-matches #"https?://[^\s]+" value)
+                        (= type :url) (do (when-not (http-link? value)
                                           (throw (ex-info (str label " must be an HTTP or HTTPS URL.") {}))) value)
                         :else value)]))))
 
@@ -1713,13 +1942,18 @@
         (router/router
           [["/" {:get (fn [_] (redirect "/services"))}]
            ["/:entity" {:get (fn [req] (case (get-in req [:path-params :entity])
+                                         "practice" (practice-page req)
                                          "predictions" (prediction-page req)
                                          "statistics" (statistics-page req)
                                          "imports" (imports-page req) (list-page req)))
-                         :post (fn [req] (if (= "imports" (get-in req [:path-params :entity]))
-                                          (save-import-selection! req) {:status 404 :body "Not found"}))}]
+                         :post (fn [req] (case (get-in req [:path-params :entity])
+                                           "practice" (save-practice! req)
+                                           "imports" (save-import-selection! req)
+                                           {:status 404 :body "Not found"}))}]
            ["/:entity/:id" {:get (fn [req]
                                       (cond
+                                        (= "practice" (get-in req [:path-params :entity])) (practice-history-page req)
+                                        (= (:uri req) guitar-review-path) (guitar-review-page req)
                                         (= (:path-params req) {:entity "services" :id "reimport"}) (service-reimport-page req)
                                         (and (#{"songs" "variations"} (get-in req [:path-params :entity])) (= "unused" (get-in req [:path-params :id]))) (unused-library-page req)
                                         (and (#{"people" "series"} (get-in req [:path-params :entity])) (= "merge" (get-in req [:path-params :id]))) (record-merge-page req)
@@ -1730,6 +1964,8 @@
                                         :else (edit-page req)))
                              :post (fn [req]
                                      (cond
+                                       (= "practice" (get-in req [:path-params :entity])) (delete-practice! req)
+                                       (= (:uri req) guitar-review-path) (save-guitar-review! req)
                                        (= (:path-params req) {:entity "services" :id "reimport"}) (save-service-reimport! req)
                                        (and (#{"songs" "variations"} (get-in req [:path-params :entity])) (= "unused" (get-in req [:path-params :id]))) (save-unused-library! req)
                                        (and (#{"people" "series"} (get-in req [:path-params :entity])) (= "merge" (get-in req [:path-params :id]))) (save-record-merge! req)
@@ -1755,7 +1991,8 @@
   (if (and (= :get (:request-method req)) (#{"/admin.css" "/review.js"} (:uri req)))
     {:status 200 :headers {"Content-Type" (if (= "/review.js" (:uri req)) "text/javascript; charset=utf-8" "text/css")}
      :body (slurp (io/resource (str "public" (:uri req))))}
-    (if (#{"/songs/unused" "/variations/unused" "/people/merge" "/series/merge" "/imports/merge" "/songs/merge" "/variations/merge" "/services/merge" "/services/reimport"} (:uri req))
+    (if (or (= guitar-review-path (:uri req))
+            (#{"/practice/history" "/songs/unused" "/variations/unused" "/people/merge" "/series/merge" "/imports/merge" "/songs/merge" "/variations/merge" "/services/merge" "/services/reimport"} (:uri req)))
       (routes req)
     (if-let [[_ id] (re-matches #"/[^/]+/([^/]+)(?:/delete)?" (:uri req))]
       (if (or (= id "new") (and (parse-long id) (pos? (parse-long id))))

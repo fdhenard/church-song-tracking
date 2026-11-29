@@ -3,6 +3,7 @@
   (:require [church-song-tracking.musical-key :as musical-key]
             [church-song-tracking.db :as db]
             [church-song-tracking.import-review :as review]
+            [church-song-tracking.practice :as practice]
             [church-song-tracking.song-merge :as song]
             [church-song-tracking.song-variation :as variation]
             [church-song-tracking.variation-merge :as variation-merge]
@@ -303,7 +304,8 @@
             ;; Check global references, including services outside this merge.
             (let [kept-by-key (into {} (map (fn [p] [(:key p) (sql/get-by-id tx :song_performance (performance-ids (:key p)) vimeo/opts)]) kept))]
               (doseq [[old-id old] original-variations
-                      :when (empty? (sql/find-by-keys tx :song_performance {:song_variation_id old-id} vimeo/opts))]
+                      :when (and (empty? (sql/find-by-keys tx :song_performance {:song_variation_id old-id} vimeo/opts))
+                                 (not (practice/logged? tx old-id)))]
                 (let [replacement (first (keep (fn [[key original]]
                                                 (when (= old-id (:song_variation_id original))
                                                   (:song_variation_id (get kept-by-key (or (get-in planned [:performance-plan :redirects key]) key)))))

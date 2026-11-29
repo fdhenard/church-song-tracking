@@ -2,6 +2,7 @@
   "Explicit, transactional cleanup of duplicate variation names within one song."
   (:require [church-song-tracking.musical-key :as musical-key]
             [church-song-tracking.db :as db]
+            [church-song-tracking.practice :as practice]
             [church-song-tracking.song-variation :as variation]
             [clojure.string :as str]
             [next.jdbc :as jdbc]
@@ -61,6 +62,7 @@
      :final {:musical_key (musical-key/parse-key (get params "musical_key")) :song_id song-id :variation_name name :example_link (not-empty link) :prominent_electric_guitar (variation/parse-guitar guitar)}
      :performances (filterv #((set ids) (:song_variation_id %)) (:performances data))}))
 (defn redirect! [tx old-id new-id {:keys [variation-event song-event]}]
+  (practice/carry-history! tx old-id new-id)
   (sql/update! tx :variation_merge_alias {:canonical_variation_id new-id} {:canonical_variation_id old-id})
   (sql/insert! tx :variation_merge_alias {:old_variation_id old-id :canonical_variation_id new-id
                                         :variation_merge_event_id variation-event :song_merge_event_id song-event}))

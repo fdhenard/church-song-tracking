@@ -17,6 +17,8 @@
 (defn- merge-title-key [value]
   (let [title (title-key value)
         key (-> title
+                ;; OCR can read the standalone pronoun “I” as a vertical bar.
+                (str/replace #"(?<=\p{L} )\|(?= \p{L})" "i")
                 (str/replace #"(?<=\p{L})['’](?=\p{L})" "")
                 (str/replace #"[\p{P}\s]+" " ")
                 str/trim)]
