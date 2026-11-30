@@ -282,7 +282,8 @@ let importProgressTimer = null;
 let importProgressInFlight = false;
 async function refreshImportProgress() {
   const queue = document.getElementById('import-queue');
-  if (!queue || queue.dataset.processing !== 'true' || importProgressInFlight) return;
+  if (!queue || importProgressInFlight ||
+      (queue.dataset.processing !== 'true' && !queue.querySelector('#catalog-refreshing'))) return;
   importProgressInFlight = true;
   try {
     const response = await fetch(`/imports${location.search}`, {cache: 'no-store', headers: {'X-Import-Progress': 'true'}});
