@@ -105,11 +105,27 @@ def ccli_license_title(text):
         return title, ''
 
 
+def credit_with_damaged_quotes(text):
+    """Recover an explicit credit when OCR damages the title delimiters."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    for position, line in enumerate(lines):
+        match = re.fullmatch(
+            r'(.{2,184}?)\s+by\s+(.+?)[. \t]*(?:\bCopyright\b|©|\bPublic Domain\b|\bCCLI\s+License\s*#\s*\d+).*',
+            line, re.I)
+        if match:
+            title, author = match.groups()
+            title = title.strip(' "#“”®')
+            for heading in lines[:position]:
+                if heading.casefold() == title.casefold() and any(char.isalpha() for char in author):
+                    return heading, author
+    return None
+
+
 def uncredited_song_heading(records, position):
-    """Flag a repeated short heading followed promptly by matching lyric text."""
+    """Flag a short heading followed promptly by matching lyric text."""
     row = records[position]
     lines = [line.strip() for line in row.get('ocr', '').splitlines() if line.strip()]
-    if not (2 <= len(lines) <= 3 and len(set(line.casefold() for line in lines)) == 1):
+    if not (1 <= len(lines) <= 3 and len(set(line.casefold() for line in lines)) == 1):
         return None
     title = lines[0]
     words = title.split()
@@ -117,15 +133,22 @@ def uncredited_song_heading(records, position):
         return None
     if re.search(r'welcome|newsletter|conference|church|announcement|event|breakfast|missions', title, re.I):
         return None
+    single_line = len(lines) == 1
+    title_tokens = re.findall(r'\w+', title.casefold())
     for following in records[position + 1:position + 4]:
         if not 0 < following['index'] - row['index'] <= 5:
             continue
         lyrics = [line.strip() for line in following.get('ocr', '').splitlines() if line.strip()]
         if len(lyrics) < 3 or len(' '.join(lyrics).split()) < 12:
             continue
-        prefix = ' '.join(lyrics[0].split()[:len(words)])
-        if SequenceMatcher(None, title.casefold(), prefix.casefold()).ratio() >= .75:
-            return title
+        if single_line:
+            lyric_tokens = re.findall(r'\w+', lyrics[0].casefold())
+            if title_tokens == lyric_tokens[:len(title_tokens)]:
+                return title, single_line
+        else:
+            prefix = ' '.join(lyrics[0].split()[:len(words)])
+            if SequenceMatcher(None, title.casefold(), prefix.casefold()).ratio() >= .75:
+                return title, single_line
     return None
 
 
@@ -138,13 +161,13 @@ def propose_details(records):
         index = row['index']
         credit = re.search(r'["“]([^"”\n]{2,180})["”]\s*by\s+(.+?)(?=\.\s*(?:Public Domain|CCLI|Copyright)|\s*[©]|$)', text, re.I | re.S)
         if not credit:
-            credit = credit_without_by(text) or personal_credit_before_license(text)
+            credit = credit_with_damaged_quotes(text) or credit_without_by(text) or personal_credit_before_license(text)
         if not credit and re.search(r'words?\s+(?:and|&)\s+music\s+by|written\s+by', text, re.I):
             lines = text.splitlines()
-            for position, line in enumerate(lines):
+            for line_number, line in enumerate(lines):
                 match = re.match(r'(?:words?\s+(?:and|&)\s+music|written)\s+by\s+(.+)', line, re.I)
-                if match and position > 0:
-                    credit = (lines[position - 1].strip(), match.group(1).strip())
+                if match and line_number > 0:
+                    credit = (lines[line_number - 1].strip(), match.group(1).strip())
                     break
         public_domain = public_domain_title(text) if not credit else None
         license_only = ccli_license_title(text) if not (credit or public_domain) else None
@@ -177,15 +200,23 @@ def propose_details(records):
                         and index - prior['evidence-index'] < 200):
                     songs.append(candidate)
         if not credit:
-            title = uncredited_song_heading(records, position)
-            if title and not any(song['title'].casefold() == title.casefold()
+            heading_match = uncredited_song_heading(records, position)
+            if heading_match:
+                title, single_line = heading_match
+            if heading_match and not any(song['title'].casefold() == title.casefold()
                                  and index - song['evidence-index'] < 200 for song in songs):
-                songs.append({'title': title, 'author': '', 'slide': '', 'start': timestamp(index),
+                notes = ('Possible song from a standalone title followed by matching lyrics. '
+                         'Verify the title slide and choose an existing song or enter the author before approval.'
+                         if single_line else
+                         'Possible song from a repeated heading followed by matching lyrics. '
+                         'No title / author credit slide was found. Author is unknown. '
+                         'The song start time is the first sampled heading, not a verified musical start; '
+                         'watch the video to confirm the song, author, and start time before approval.')
+                songs.append({'title': title, 'author': '',
+                              'slide': timestamp(index) if single_line else '',
+                              'start': '' if single_line else timestamp(index),
                               'ocr': text, 'evidence-index': index,
-                              'suggestion-notes': 'Possible song from a repeated heading followed by matching lyrics. '
-                                  'No title / author credit slide was found. Author is unknown. '
-                                  'The song start time is the first sampled heading, not a verified musical start; '
-                                  'watch the video to confirm the song, author, and start time before approval.'})
+                              'suggestion-notes': notes})
         # A short title screen with a quoted heading followed by a Bible reference.
         heading = re.search(r'["“]([^"”\n]{4,180})["”]\s*((?:[1-3]\s+)?[A-Za-z]+\s+\d+:\d+(?:[-–]\d+)?)', text)
         if not sermon and heading and len(text) < 500 and not re.search(r'CCLI|Public Domain|newsletter|IN THIS ISSUE', text, re.I):

@@ -153,4 +153,29 @@ class SuggestionTests(unittest.TestCase):
         self.assertEqual('', result['leader'])
         self.assertNotIn('sermon-title', result)
 
+    def test_damaged_credit_quotes_require_matching_heading_and_rights_marker(self):
+        text = ('Jesus Messiah\nJesus Messiah\n#Jesus Messiah® by Chris Tomlin; Daniel Carson; '
+                'Ed Cash; Jesse Reeves. Copyright ©2008 worshiptogether.com Songs. CCLI License #562389')
+        song, = propose_details([{'index': 558, 'ocr': text}])['songs']
+        self.assertEqual(('Jesus Messiah', 'Chris Tomlin; Daniel Carson; Ed Cash; Jesse Reeves', '27:54'),
+                         (song['title'], song['author'], song['slide']))
+        for unrelated in [text.splitlines()[-1], text.replace('#Jesus Messiah®', '#Other Song®'),
+                          text.split('. Copyright')[0], text.replace(' by ', ' ')]:
+            self.assertEqual([], propose_details([{'index': 558, 'ocr': unrelated}])['songs'])
+
+    def test_single_heading_requires_nearby_lyrics_with_same_opening_words(self):
+        rows = [{'index': 508, 'ocr': 'Come, Thou Long-Expected Jesus'},
+                {'index': 510, 'ocr': 'Come, Thou long-expected Jesus,\nBorn to set thy people free;\n'
+                                     'From our fears and sins release us,\nLet us find our rest in Thee.'}]
+        song, = propose_details(rows)['songs']
+        self.assertEqual(('Come, Thou Long-Expected Jesus', '', '25:24', '', 508),
+                         (song['title'], song['author'], song['slide'], song['start'], song['evidence-index']))
+        self.assertEqual([], propose_details(rows[:1])['songs'])
+        self.assertEqual([], propose_details([rows[0], dict(rows[1], index=514)])['songs'])
+        self.assertEqual([], propose_details([dict(rows[0], ocr='Come, Thou Long-Awaited Jesus'), rows[1]])['songs'])
+        announcements = [dict(rows[0], ocr='Missions Conference'),
+                         dict(rows[1], ocr='Missions Conference begins this week\nRegister by Wednesday\n'
+                                           'Everyone is invited to join us')]
+        self.assertEqual([], propose_details(announcements)['songs'])
+
 if __name__ == '__main__': unittest.main()
