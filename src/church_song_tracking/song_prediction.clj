@@ -51,7 +51,7 @@
 
                      :else (throw (ex-info "Enter a valid service date." {})))
      :leader (id! (get params "leader" "") (:leaders available) "a song leader")
-     :holiday (id! (get params "holiday" "") (:holidays available) "a holiday")
+     :holiday (id! (get params "holiday" "") (:holidays available) "an occasion")
      :tag-ids (set ids) :title (str/trim (get params "title" ""))
      :scripture (str/trim (get params "scripture" ""))}))
 

@@ -5,6 +5,7 @@
             [church-song-tracking.library-cleanup :as library-cleanup]
             [church-song-tracking.song-statistics :as song-statistics]
             [church-song-tracking.practice :as practice]
+            [church-song-tracking.performance-video :as performance-video]
             [church-song-tracking.song-prediction :as prediction]
             [church-song-tracking.record-merge :as record-merge]
             [church-song-tracking.song-merge :as song-merge]
@@ -42,7 +43,7 @@
                :fields [[:date "Date" :date true] [:title "Service title" :text true]
                         [:preacher_id "Preacher" "people" true] [:song_leader_id "Song leader" "people" true]
                         [:sermon_title "Sermon title" :text true] [:sermon_scripture "Sermon scripture" :text] [:sermon_series_id "Sermon series" "series"]
-                        [:sermon_topic "Sermon topic" :text] [:holiday_id "Holiday" "holidays"]
+                        [:sermon_topic "Sermon topic" :text] [:holiday_id "Occasion" "holidays"]
                         [:link_youtube "YouTube link" :url] [:link_vimeo "Vimeo link" :url]
                         [:sermon_title_slide_time_youtube "Sermon slide · YouTube" :text]
                         [:sermon_title_slide_time_vimeo "Sermon slide · Vimeo" :text]
@@ -51,7 +52,7 @@
             :fields [[:name "Song title" :text true] [:artist "Artist" :text]]}
    "people" {:table :person :label "People" :singular "Person" :fields [[:name "Name" :text true]]}
    "series" {:table :sermon_series :label "Sermon series" :singular "Sermon series" :fields [[:name "Name" :text true]]}
-   "holidays" {:table :holiday :label "Holidays" :singular "Holiday" :fields [[:name "Name" :text true]]}
+   "holidays" {:table :holiday :label "Occasions" :singular "Occasion" :fields [[:name "Name" :text true]]}
    "variations" {:table :song_variation :label "Variations" :singular "Variation"
                  :fields [[:song_id "Song" "songs" true] [:variation_name "Variation name" :text true] [:musical_key "Key" :musical-key]
                           [:example_link "Example link" :url] [:prominent_electric_guitar "Prominent electric guitar" :nullable-boolean]]}
@@ -836,7 +837,7 @@
              [:input {:id "prediction-service-date" :type "date" :name "service_date"
                       :value (str (:service-date input))}]]
             (for [[key label rows empty-label] [["leader" "Song leader" (:leaders available) "Any leader"]
-                                                ["holiday" "Holiday (optional)" (:holidays available) "No holiday emphasis"]]]
+                                                ["holiday" "Occasion (optional)" (:holidays available) "No occasion emphasis"]]]
               [:label.field {:for (str "prediction-" key)} [:span label]
                [:select {:id (str "prediction-" key) :name key}
                 [:option {:value ""} empty-label]
@@ -869,7 +870,7 @@
                        [:details
                         [:summary (format "Score breakdown · %.2f points" (double (:score song)))]
                         [:ul (for [[factor label] [[:overall "Overall usage"] [:leader "Leader usage"]
-                                                   [:holiday "Holiday history"] [:tags "Matching tags"]
+                                                   [:holiday "Occasion history"] [:tags "Matching tags"]
                                                    [:title "Sermon title"] [:scripture "Scripture"] [:ai "AI theme match"]]
                                    :let [points (get-in song [:points factor])]
                                    :when (pos? points)]
@@ -879,11 +880,11 @@
                [:p "No songs have supporting history or matching tags yet. Record services or tag songs, then try again."])
              (when (< (count (:songs result)) 10) [:p.muted "Fewer than 10 songs have supporting evidence for this selection."])])
           [:section.card [:h2 "How predictions work"]
-           [:p "Leader usage and matching tags carry the most weight, followed by holiday history, sermon title word matches, and scripture matches. Overall song usage provides a baseline. Reprises and different variations count as one song per service."]
+           [:p "Leader usage and matching tags carry the most weight, followed by occasion history, sermon title word matches, and scripture matches. Overall song usage provides a baseline. Reprises and different variations count as one song per service."]
            [:p "Scripture matching recognizes the same book and chapter, with a smaller boost for the same book. Use full book names consistently. Local title matching uses shared words. Optional AI matching uses semantic similarity to connect sermons with related themes even when their wording differs."]
            [:p (str "If any variation of a song was played in the " prediction/cooldown-days
-                    " days before the selected service, its overall and leader usage points are halved. Holiday, tag, and sermon matches still receive full points.")]
-           [:p "Tags and holidays can boost rankings. New tagged songs can appear without performance history. Incomplete history and tags affect results."]]))
+                    " days before the selected service, its overall and leader usage points are halved. Occasion, tag, and sermon matches still receive full points.")]
+           [:p "Tags and occasions can boost rankings. New tagged songs can appear without performance history. Incomplete history and tags affect results."]]))
       (catch clojure.lang.ExceptionInfo e
         (assoc (page "predictions" "Song prediction" [:h1 "Song prediction"] [:p.error (.getMessage e)]
                      [:a {:href "/predictions"} "Return to song prediction"]) :status 422)))))
@@ -896,7 +897,9 @@
      (page "practice" "Practice Queue"
        [:h1 "Practice Queue"]
        [:p [:a.button.secondary {:href "/practice/history"} "All practice logs"]]
-       [:p "Ranked by time since practice (45%), prominent electric guitar (30%), and services in the past six months (25%). The time bonus reaches its maximum after 90 days or when no practice is logged. The most-played variation sets the scale for recent service points."]
+       [:p (str "Ranked by time since practice (45%), prominent electric guitar (30%), and services in the past "
+                practice/service-lookback-months
+                " months (25%). The time bonus reaches its maximum after 90 days or when no practice is logged. The most-played variation sets the scale for recent service points.")]
        [:p (str "Recent service points are halved through day " practice/cooldown-days
                 " after the song was played in any variation.")]
        (when error [:p.error {:role "alert"} error])
@@ -1046,7 +1049,7 @@
            [:p "Songs are ranked by the number of distinct services in which they were used. Ties use performance count, latest use, then song title and author. Matching variations of a song count together. A reprise adds a performance and counts toward the same service use."]
            [:p "Repeat services counts uses after the first service: five services means four repeats."]
            [:p "Historical selection rate is services using the song divided by all recorded services in the selected group. For example, 10 of 40 services is 25%. This is a baseline estimate of selection again if the past pattern continues, not a forecast or a guarantee. Rates do not add to 100% because a service includes several songs."]
-           [:p.muted "The estimate does not yet account for recency, season, holidays, missions conferences, or sermon topics. Small histories and incomplete records can make it unreliable."]]))
+           [:p.muted "The estimate does not yet account for recency, season, occasions, missions conferences, or sermon topics. Small histories and incomplete records can make it unreliable."]]))
       (catch clojure.lang.ExceptionInfo e
         (assoc (page "statistics" "Song statistics" [:h1 "Song usage statistics"] [:p.error (.getMessage e)] [:a {:href "/statistics"} "Reset filters"]) :status 422)))))
 
@@ -1177,6 +1180,20 @@
        (= type :boolean) [:input (assoc attrs :type "checkbox" :value "true" :checked (or (= value true) (= value "true")))]
        :else [:input (merge attrs {:type (name type) :value (str value)} (when (= type :number) {:min 1 :step 1}))])]))
 
+(defn- occasion-field [conn values]
+  (let [occasions (choices conn "holidays")
+        value (get values :occasion (some (fn [[id name]]
+                                            (when (= (str id) (str (:holiday_id values))) name))
+                                          occasions))]
+    [:div.field
+     [:label {:for "occasion"} "Occasion"]
+     [:input#occasion {:name "occasion" :type "text" :list "occasion-options"
+                       :value (str value) :autocomplete "off" :aria-describedby "occasion-help"}]
+     [:datalist#occasion-options
+      (for [name (distinct (map second occasions))] [:option {:value name}])]
+     [:small#occasion-help.muted {:aria-live "polite"}
+      "Choose an occasion or type a new name. Leave blank for a regular service."]]))
+
 (defn related-panel [conn entity row]
   (let [id (:id row)]
     (case entity
@@ -1192,16 +1209,23 @@
                [:div.heading [:h2 "Variations"] [:a.button.secondary {:href (str "/variations/new?song_id=" id)} "+ Add variation"]]
                (table-view conn "variations" (filter #(= id (:song_id %)) (rows conn "variations")) (:fields (entities "variations")))
                [:h2 "Performance history"]
-               (let [variation-ids (set (map :id (filter #(= id (:song_id %)) (rows conn "variations"))))]
-                 (table-view conn "performances" (filter #(variation-ids (:song_variation_id %)) (rows conn "performances"))
-                             [[:church_service_id "Service" "services"] [:order_in_service "Order" :number]]))]
+               (table-view conn "performances"
+                 (sql/query conn ["select p.*, v.variation_name, leader.name as leader_name from song_performance p
+                                  join song_variation v on v.id = p.song_variation_id
+                                  join church_service s on s.id = p.church_service_id
+                                  join person leader on leader.id = s.song_leader_id
+                                  where v.song_id = ?
+                                  order by p.id" id] opts)
+                 [[:church_service_id "Service" "services"] [:leader_name "Worship leader" :text]
+                  [:order_in_service "Order" :number] [:variation_name "Variation" :text]])]
       "variations" [:section [:h2 "Performance history"]
                     (table-view conn "performances"
-                      (sql/query conn ["select p.* from song_performance p
+                      (sql/query conn ["select p.*, leader.name as leader_name from song_performance p
                                        join church_service s on s.id = p.church_service_id
+                                       join person leader on leader.id = s.song_leader_id
                                        where p.song_variation_id = ?
                                        order by s.date desc, s.id desc, p.order_in_service, p.id" id] opts)
-                      [[:church_service_id "Service" :service-link]
+                      [[:church_service_id "Service" :service-link] [:leader_name "Worship leader" :text]
                        [:order_in_service "Order" :number] [:musical_key "Key" :musical-key]
                        [:time_in_service_vimeo "Vimeo time" :text]
                        [:time_in_service_youtube "YouTube time" :text]])]
@@ -1232,7 +1256,7 @@
                         (map str (song-tags/values (:tag-ids submitted)))
                         (when id (map (comp str :id) (song-tags/for-song conn id)))))]
     [:section.song-tag-fields [:h2 "Song tags"]
-     [:p.muted "Choose any existing tags, or add short phrases separated by commas. Tags describe suitability; they do not change service holidays or sermon series."]
+     [:p.muted "Choose any existing tags, or add short phrases separated by commas. Tags describe suitability; they do not change service occasions or sermon series."]
      [:input {:type "hidden" :name "tags-present" :value "yes"}]
      [:div.song-tag-choices (for [tag tags]
        [:label.checkbox [:input {:type "checkbox" :name "tag-ids" :value (:id tag) :checked (selected (str (:id tag)))}] [:span (:name tag)]])]
@@ -1260,6 +1284,10 @@
                [:a.back {:href (url entity nil)} (str "← " (:label config))]
                [:div.heading [:div [:h1 (if new? (str "Add " (str/lower-case (:singular config))) (label-for entity row))]
                               [:p.muted (if new? "Add a record to your library." "Edit details and save your changes.")]]]
+               (when (and (= entity "performances") (not new?))
+                 (when-let [{:keys [url timestamp]} (performance-video/playback-link conn row)]
+                   [:p [:a.button.secondary {:href url :target "_blank" :rel "noopener noreferrer"}
+                        (str "Watch on Vimeo at " timestamp " ↗")]]))
                (when error [:div.error {:role "alert"} error])
                (when (= "services-merged" (get-in req [:params "notice"])) [:p.notice "Services merged. Kept performances, source links, and merge history are preserved."])
                (when (and (= entity "services") (not new?)) (service-reconciliation-panel conn (:id row)))
@@ -1273,7 +1301,10 @@
                (when (= entity "variations")
                  [:p.muted "Variation names must be unique within a song, ignoring letter case and extra spaces. This rule is enforced by H2 as well as the application."])
                [:form.card {:method "post" :action (url entity id)} (token)
-                [:div.fields (for [field (:fields config)] (field-view conn values field))]
+                [:div.fields (for [[key :as field] (:fields config)]
+                               (if (= key :holiday_id)
+                                 (occasion-field conn values)
+                                 (field-view conn values field)))]
                 (when (= entity "songs") (song-tag-fields conn (when-not new? (parse-long id)) submitted))
                 [:div.actions [:button "Save changes"] [:a.button.secondary {:href (url entity nil)} "Cancel"]]]
                (when (and (= entity "services") (:vimeo_video_title row))
@@ -1306,22 +1337,38 @@
                                           (throw (ex-info (str label " must be an HTTP or HTTPS URL.") {}))) value)
                         :else value)]))))
 
+(defn- resolve-occasion! [tx name current-id]
+  (when-not (str/blank? name)
+    (let [matches (sql/query tx ["select id from holiday where lower(trim(name)) = lower(?) order by id" name] opts)]
+      (or (some #(when (= current-id (:id %)) (:id %)) matches)
+          (:id (first matches))
+          (:id (sql/insert! tx :holiday {:name name} opts))))))
+
 (defn save! [req]
   (let [{:keys [entity id]} (:path-params req)]
     (if-not (entities entity) {:status 404 :body "Not found"}
       (try
-        (let [data (parse-data entity (:params req))
+        (let [params (:params req)
+              named-occasion? (and (= entity "services") (contains? params "occasion"))
+              data (parse-data entity (cond-> params named-occasion? (dissoc "holiday_id")))
               saved-id (jdbc/with-transaction [tx (db/get-datasource)]
-                         (when (= entity "songs") (sql/query tx ["select id from import_approval_lock where id=1 for update"]))
-                         (when (and (not= id "new") (nil? (record tx entity (parse-long id))))
-                           (throw (ex-info "Record no longer exists." {})))
-                         (when (= entity "variations")
-                           (variation/validate! tx (when-not (= id "new") (parse-long id)) data))
-                         (when (= entity "performances")
-                           (when (some #(not= (:id %) (parse-long id))
-                                   (sql/find-by-keys tx :song_performance (select-keys data [:church_service_id :order_in_service]) opts))
-                             (throw (ex-info "That position is occupied. Choose a free song order first." {}))))
-                         (let [saved (if (= id "new") (:id (sql/insert! tx (:table (entities entity)) data opts))
+                         (when (or named-occasion? (#{"songs" "holidays"} entity))
+                           (sql/query tx ["select id from import_approval_lock where id=1 for update"]))
+                         (let [current (when-not (= id "new") (record tx entity (parse-long id)))
+                               _ (when (and (not= id "new") (nil? current))
+                                   (throw (ex-info "Record no longer exists." {})))
+                               _ (when (= entity "variations")
+                                   (variation/validate! tx (when-not (= id "new") (parse-long id)) data))
+                               _ (when (and (= entity "performances")
+                                            (some #(not= (:id %) (parse-long id))
+                                                  (sql/find-by-keys tx :song_performance
+                                                    (select-keys data [:church_service_id :order_in_service]) opts)))
+                                   (throw (ex-info "That position is occupied. Choose a free song order first." {})))
+                               data (cond-> data
+                                      named-occasion?
+                                      (assoc :holiday_id (resolve-occasion! tx (str/trim (get params "occasion" ""))
+                                                                           (:holiday_id current))))
+                               saved (if (= id "new") (:id (sql/insert! tx (:table (entities entity)) data opts))
                                        (do (sql/update! tx (:table (entities entity)) data {:id (parse-long id)}) (parse-long id)))]
                            (when (and (= entity "songs") (= "yes" (get-in req [:params "tags-present"])))
                              (song-tags/save-assignments! tx saved (:params req)))

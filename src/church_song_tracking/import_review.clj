@@ -21,7 +21,7 @@
 
 (def service-fields
   [[:date "Service date" :date] [:title "Service title" :text]
-   [:leader "Song leader" :text] [:preacher "Preacher" :text] [:holiday "Holiday (optional)" :text]
+   [:leader "Song leader" :text] [:preacher "Preacher" :text] [:holiday "Occasion (optional)" :text]
    [:sermon-title "Sermon title" :text] [:sermon-scripture "Sermon scripture" :text] [:sermon-series "Sermon series" :text]
    [:sermon-time "Sermon title slide time" :text] [:sermon-topic "Sermon topic" :text]])
 (def song-fields

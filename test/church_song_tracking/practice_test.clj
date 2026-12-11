@@ -30,8 +30,8 @@
             leader (insert :person {:name "Leader"})
             service (fn [date] (insert :church_service {:date date :title (str date) :sermon_title "Sermon"
                                                          :song_leader_id leader :preacher_id leader}))
-            recent (service (.minusMonths today 6))
-            older (service (.minusDays (.minusMonths today 6) 1))
+            recent (service (.minusMonths today 18))
+            older (service (.minusDays (.minusMonths today 18) 1))
             future (service (.plusDays today 30))
             ranked #(practice/queue ds today)
             log! #(practice/log! ds today (str %1) (str %2))]
@@ -44,6 +44,7 @@
         (is (= [0 1] (mapv :service_count (ranked))))
         (let [response (admin/app {:request-method :get :uri "/practice"})]
           (is (= 200 (:status response)))
+          (is (.contains (:body response) "services in the past 18 months"))
           (is (.contains (:body response) "75.0 / 100"))
           (is (.contains (:body response) "Prominent electric guitar 30 / 30"))
           (is (.contains (:body response) (str "href=\"/practice/" electric "\"")))

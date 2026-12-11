@@ -18,7 +18,7 @@
 (def fields
   [[:date "Service date"] [:title "Service title"] [:preacher_id "Preacher"]
    [:song_leader_id "Song leader"] [:sermon_title "Sermon title"] [:sermon_scripture "Sermon scripture"] [:sermon_series_id "Sermon series"]
-   [:sermon_topic "Sermon topic"] [:holiday_id "Holiday"] [:interest_for_next_mens_retreat "Consider for men's retreat"]
+   [:sermon_topic "Sermon topic"] [:holiday_id "Occasion"] [:interest_for_next_mens_retreat "Consider for men's retreat"]
    [:link_vimeo "Primary Vimeo link"] [:vimeo_video_title "Primary Vimeo video title"] [:link_youtube "YouTube link"]
    [:sermon_title_slide_time_vimeo "Sermon slide time · Vimeo"]
    [:sermon_title_slide_time_youtube "Sermon slide time · YouTube"]

@@ -20,9 +20,17 @@
             sorted (sort-by (juxt (comp service-dates :church_service_id) :church_service_id
                                   (comp - :order_in_service) (comp - :id))
                             #(compare %2 %1) history)
-            body (:body (admin/app {:request-method :get :uri (str "/variations/" variation-id)}))]
+            body (:body (admin/app {:request-method :get :uri (str "/variations/" variation-id)}))
+            song-id (:song_id (admin/record ds "variations" variation-id))
+            song-body (:body (admin/app {:request-method :get :uri (str "/songs/" song-id)}))
+            leaders-by-service (into {} (map (juxt :id :song_leader_id)) (admin/rows ds "services"))
+            leader-id (get leaders-by-service (:church_service_id (first sorted)))
+            leader-name (:name (admin/record ds "people" leader-id))]
         (is (= (mapv (comp str :id) sorted) (mapv second (re-seq #"href=\"/performances/(\d+)\"" body))))
-        (is (.contains body (str "href=\"/services/" (:church_service_id (first sorted)) "\""))))
+        (is (.contains body (str "href=\"/services/" (:church_service_id (first sorted)) "\"")))
+        (doseq [history-page [body song-body]]
+          (is (str/includes? history-page "<th>Worship leader</th>"))
+          (is (str/includes? history-page (str "<td>" leader-name "</td>")))))
       (doseq [entity (keys admin/entities)]
         (is (= 200 (:status (admin/app {:request-method :get :uri (str "/" entity) :headers {}}))))
         (is (= 200 (:status (admin/edit-page (request entity "new" {}))))))
@@ -90,6 +98,26 @@
         (is (nil? (admin/record (db/get-datasource) "people" (parse-long id)))))
       (let [service (first (admin/rows (db/get-datasource) "services"))]
         (is (= 409 (:status (admin/delete! (request "services" (:id service) {})))))
+      (let [ds (db/get-datasource)
+            service (first (admin/rows ds "services"))
+            service-id (:id service)
+            fields (into {} (map (fn [[key]] [(name key) (str (get service key))]))
+                         (get-in admin/entities ["services" :fields]))
+            save (fn [name params]
+                   (admin/save! (request "services" service-id (assoc params "occasion" name))))
+            occasion-id #(:holiday_id (admin/record ds "services" service-id))]
+        (is (= 422 (:status (save "Church Picnic" (assoc fields "preacher_id" "999999")))))
+        (is (empty? (sql/find-by-keys ds :holiday {:name "Church Picnic"} admin/opts)))
+        (is (= 303 (:status (save " Church Picnic " fields))))
+        (let [id (occasion-id)
+              body (:body (admin/edit-page (request "services" service-id {})))]
+          (is (= "Church Picnic" (:name (admin/record ds "holidays" id))))
+          (is (str/includes? body "list=\"occasion-options\""))
+          (is (str/includes? body "<option value=\"Church Picnic\">"))
+          (is (= 303 (:status (save "church PICNIC" fields))))
+          (is (= id (occasion-id))))
+        (is (= 303 (:status (save "" fields))))
+        (is (nil? (occasion-id))))
         (is (= 422 (:status (admin/save! (request "performances" "new"
                                           {"church_service_id" (str (:id service)) "song_variation_id" "1" "order_in_service" "1"}))))))
       (is (= 404 (:status (admin/edit-page (request "songs" "99999" {}))))))))

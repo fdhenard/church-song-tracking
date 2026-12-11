@@ -8,6 +8,7 @@
            [java.time.temporal ChronoUnit]))
 
 (def cooldown-days 21)
+(def service-lookback-months 18)
 
 (defn queue [ds today]
   (let [rows (sql/query ds
@@ -29,7 +30,7 @@
                             join church_service cs on cs.id = p.church_service_id
                             where cs.date <= ? group by performed.song_id) song_usage
                    on song_usage.song_id = s.id"
-                (.minusMonths today 6) today today]
+                (.minusMonths today service-lookback-months) today today]
                variation/opts)
         max-services (reduce max 1 (map :service_count rows))]
     (->> rows

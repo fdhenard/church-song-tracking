@@ -519,7 +519,7 @@ async function enableReviewAutocomplete() {
   const form = document.getElementById('review-draft');
   if (!form) return;
   const hint = document.createElement('p'); hint.className = 'muted';
-  hint.textContent = 'People, holidays, sermon series, song titles and authors: type to search existing library values, or enter a new value.';
+  hint.textContent = 'People, occasions, sermon series, song titles and authors: type to search existing library values, or enter a new value.';
   form.querySelector('h2').after(hint);
   const loadRows = async path => {
     const response = await fetch(path, {cache: 'no-store'});
@@ -1092,6 +1092,31 @@ if (serviceMergeForm) {
   serviceMergeForm.querySelectorAll('input[name="performance"]').forEach(input => input.addEventListener('change', updatePerformanceFields));
   serviceMergeForm.querySelectorAll('input[name="source"]').forEach(input => input.addEventListener('change', updatePerformanceFields));
   updatePerformanceFields();
+}
+
+const occasionInput = document.querySelector('#occasion');
+if (occasionInput) {
+  const options = occasionInput.list;
+  const help = document.querySelector('#occasion-help');
+  const defaultHelp = help.textContent;
+  const normalize = value => value.trim().toLowerCase();
+  const existing = new Set(Array.from(options.options, option => normalize(option.value)));
+  const addOption = document.createElement('option');
+
+  const updateOccasions = () => {
+    const name = occasionInput.value.trim();
+    if (name && !existing.has(normalize(name))) {
+      addOption.value = name;
+      addOption.label = `Add “${name}”`;
+      options.append(addOption);
+      help.textContent = `“${name}” will be added when you save the service.`;
+    } else {
+      addOption.remove();
+      help.textContent = defaultHelp;
+    }
+  };
+  occasionInput.addEventListener('input', updateOccasions);
+  updateOccasions();
 }
 
 // Bulk selection applies only to eligible cleanup rows.

@@ -20,7 +20,9 @@ For REPL use, call `church-song-tracking.admin/start!` with an options map and
 
 Services is the home screen. Search lists, add or edit records, manage a service's
 ordered song performances, and view a song's variations and performance history.
-People, sermon series, and holidays have their own forms. Add a song and its
+On a service, type in **Occasion** to find an existing name or enter a new one.
+Saving the service adds a new name to the list. Leave the field blank for a regular service.
+People, sermon series, and occasions have their own forms. Add a song and its
 variation before adding a performance. To reorder songs, edit their order values;
 use a temporary free position when swapping two occupied positions.
 
@@ -401,9 +403,9 @@ Acceptance updates service references and removes the other selected records in 
 
 ### Song prediction
 
-Open **Song prediction** in the sidebar. Optionally choose a song leader, enter a sermon title and scripture (using full book names, such as `John 3:16–21`), select a holiday, and check one or more existing song tags. Choose **Predict songs** for up to ten ranked songs with supporting reasons and links to their library records. Leaving every input blank ranks by overall recorded usage. Inputs remain selected so you can compare different emphases.
+Open **Song prediction** in the sidebar. Optionally choose a song leader, enter a sermon title and scripture (using full book names, such as `John 3:16–21`), select an occasion, and check one or more existing song tags. Choose **Predict songs** for up to ten ranked songs with supporting reasons and links to their library records. Leaving every input blank ranks by overall recorded usage. Inputs remain selected so you can compare different emphases.
 
-The local ranking adds leader service-use rate (weight 4), holiday service-use rate (3), each matching selected or holiday-name tag (3), strongest sermon-title word overlap (2), strongest scripture match (2), and overall service-use rate (1). Same-book/chapter scripture matches score 1; same-book matches score 0.25. Title overlap ignores common words. Ties sort by title, author, and ID. Variations and reprises count once per service. Only saved services containing performances contribute history. A new song with a matching tag can qualify without history; untagged songs remain eligible. Fewer than ten evidence-backed songs produces a shorter list.
+The local ranking adds leader service-use rate (weight 4), occasion service-use rate (3), each matching selected or occasion-name tag (3), strongest sermon-title word overlap (2), strongest scripture match (2), and overall service-use rate (1). Same-book/chapter scripture matches score 1; same-book matches score 0.25. Title overlap ignores common words. Ties sort by title, author, and ID. Variations and reprises count once per service. Only saved services containing performances contribute history. A new song with a matching tag can qualify without history; untagged songs remain eligible. Fewer than ten evidence-backed songs produces a shorter list.
 
 These are relative rankings, not calibrated probabilities. With AI off, no API requests are made. Optional AI matching uses OpenAI `text-embedding-3-small` embeddings to compare sermon title/scripture meaning and adds up to 3 points for the strongest related past service (cosine similarity at least 0.55). Reasons identify the related sermon and link to that service. This is a similarity signal, not a theological judgment. Predictions do not separately adjust for recent rotation and have not been backtested. Partial records and tagging affect results. The page reads library data only and does not create or change a service.
 
@@ -413,7 +415,7 @@ Turn **Use AI to find related past sermons** on or off before choosing **Predict
 
 Open **Song statistics** in the navigation (also linked from Songs). With no filters, it shows the top 20 songs across the library; choose a worship leader to rank only that leader’s services. Only saved services with recorded songs are included. All variations roll up to their song, while different song records/authors remain separate until merged.
 
-Rank uses distinct service appearances, followed by performance count, most recent use, and title/author. Repeat services means service appearances after the first. Reprises within a service increase performances but not service appearances. Historical selection rate is appearances divided by the number of services in the selected group. It is a baseline if past usage continues, not a forecast. Unapproved drafts and services without recorded songs do not enter the denominator. Holiday, conference, and sermon-topic filters are not part of this first version.
+Rank uses distinct service appearances, followed by performance count, most recent use, and title/author. Repeat services means service appearances after the first. Reprises within a service increase performances but not service appearances. Historical selection rate is appearances divided by the number of services in the selected group. It is a baseline if past usage continues, not a forecast. Unapproved drafts and services without recorded songs do not enter the denominator. Occasion, conference, and sermon-topic filters are not part of this first version.
 
 ### Clean up unused songs and variations
 
@@ -425,7 +427,7 @@ Saved unapproved review choices (including automatic title/author matches) and r
 
 Open a song and use **Song tags** on its edit form. Check reusable existing tags and/or enter new short phrases separated by commas, such as `Christmas, Easter, Missions`, then **Save changes**. A song may have multiple tags; uncheck a tag to remove it from that song. Tag names ignore case, Unicode form, and extra whitespace for reuse, with an 80-character maximum per tag.
 
-The Songs table displays tags, and its search includes tag text. Tags describe suitability independently of service holidays and sermon series. Song merges preserve the union of the included songs’ tags. Unused-song cleanup removes its assignments and retains tag details in cleanup history; reusable tag definitions remain available for other songs. No existing songs are tagged automatically.
+The Songs table displays tags, and its search includes tag text. Tags describe suitability independently of service occasions and sermon series. Song merges preserve the union of the included songs’ tags. Unused-song cleanup removes its assignments and retains tag details in cleanup history; reusable tag definitions remain available for other songs. No existing songs are tagged automatically.
 
 Service review also includes **Tags to add** on every song entry. Select reusable tags or enter comma-separated new phrases, save the draft, then approve the service. Approval adds these tags to the resolved song: the explicit existing selection, an automatic existing match, or the newly created song. Existing tags are never removed through review. Saving or rerunning suggestions does not tag library songs before approval; failed approval rolls back tag creation and assignments with the rest of the import.
 
