@@ -415,7 +415,7 @@ Turn **Use AI to find related past sermons** on or off before choosing **Predict
 
 Open **Song statistics** in the navigation (also linked from Songs). With no filters, it shows the top 20 songs across the library; choose a worship leader to rank only that leader’s services. Only saved services with recorded songs are included. All variations roll up to their song, while different song records/authors remain separate until merged.
 
-Rank uses distinct service appearances, followed by performance count, most recent use, and title/author. Repeat services means service appearances after the first. Reprises within a service increase performances but not service appearances. Historical selection rate is appearances divided by the number of services in the selected group. It is a baseline if past usage continues, not a forecast. Unapproved drafts and services without recorded songs do not enter the denominator. Occasion, conference, and sermon-topic filters are not part of this first version.
+Rank uses distinct service appearances, followed by performance count, most recent use, and title/author. The Services used column counts each service once per song, including services with reprises. Historical selection rate is appearances divided by the number of services in the selected group. It is a baseline if past usage continues, not a forecast. Unapproved drafts and services without recorded songs do not enter the denominator. Occasion, conference, and sermon-topic filters are not part of this first version.
 
 ### Clean up unused songs and variations
 

@@ -1036,18 +1036,17 @@
                [:option {:value value :selected (= guitar value)} label])]]
            [:div.actions [:button "Show statistics"] [:a.button.secondary {:href "/statistics"} "Reset filters"]]]
           [:h2 (if selected (str "Top 20 · " (:name selected)) "Top 20 · all worship leaders")]
-          [:p (str (:services totals) " recorded services · " (:performances totals) " performances · " (:songs totals) " distinct songs")]
+          [:p (str (:services totals) " recorded services · " (:songs totals) " distinct songs")]
           [:p.muted "Counts include saved services with at least one performance matching the filters. Songs with different authors remain separate unless merged in the library."]
-          [:div.table-wrap [:table [:thead [:tr [:th "Rank"] [:th "Song / author"] [:th "Services used"] [:th "Repeat services"] [:th "Performances"] [:th "Historical selection rate"] [:th "Last used"]]]
+          [:div.table-wrap [:table [:thead [:tr [:th "Rank"] [:th "Song / author"] [:th "Services used"] [:th "Historical selection rate"] [:th "Last used"]]]
            [:tbody (if (seq songs)
              (for [[i song] (map-indexed vector songs)]
                [:tr [:td (inc i)] [:td [:a {:href (str "/songs/" (:id song))} [:strong (:name song)]] [:br] (:artist song)]
-                [:td (:services song)] [:td (:repeats song)] [:td (:performances song)]
+                [:td (:services song)]
                 [:td (format "%.1f%%" (double (:selection-rate song)))] [:td (str (:last_used song))]])
-             [:tr [:td.empty {:colspan 7} "No song performances recorded for this selection."]])]]]
+             [:tr [:td.empty {:colspan 5} "No song performances recorded for this selection."]])]]]
           [:section.card [:h2 "How to read these numbers"]
-           [:p "Songs are ranked by the number of distinct services in which they were used. Ties use performance count, latest use, then song title and author. Matching variations of a song count together. A reprise adds a performance and counts toward the same service use."]
-           [:p "Repeat services counts uses after the first service: five services means four repeats."]
+           [:p "Songs are ranked by the number of distinct services in which they were used. Ties use performance count, latest use, then song title and author. Matching variations and reprises count once per song per service."]
            [:p "Historical selection rate is services using the song divided by all recorded services in the selected group. For example, 10 of 40 services is 25%. This is a baseline estimate of selection again if the past pattern continues, not a forecast or a guarantee. Rates do not add to 100% because a service includes several songs."]
            [:p.muted "The estimate does not yet account for recency, season, occasions, missions conferences, or sermon topics. Small histories and incomplete records can make it unreliable."]]))
       (catch clojure.lang.ExceptionInfo e
