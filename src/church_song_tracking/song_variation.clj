@@ -11,7 +11,7 @@
     (nil "" "review") nil
     (true "true" "yes") true
     (false "false" "no") false
-    (throw (ex-info "Choose Yes, No, or Review for prominent electric guitar." {}))))
+    (throw (ex-info "Choose Yes, No, or Review." {}))))
 (defn guitar-options [value]
   (let [selected (guitar-value (parse-guitar value))]
     (for [[v label] [["review" "Review"] ["true" "Yes"] ["false" "No"]]]

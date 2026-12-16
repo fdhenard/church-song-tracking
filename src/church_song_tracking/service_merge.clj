@@ -18,7 +18,7 @@
 (def fields
   [[:date "Service date"] [:title "Service title"] [:preacher_id "Preacher"]
    [:song_leader_id "Song leader"] [:sermon_title "Sermon title"] [:sermon_scripture "Sermon scripture"] [:sermon_series_id "Sermon series"]
-   [:sermon_topic "Sermon topic"] [:holiday_id "Occasion"] [:interest_for_next_mens_retreat "Consider for men's retreat"]
+   [:sermon_topic "Sermon topic"] [:holiday_id "Occasion"] [:i_played "I played"] [:interest_for_next_mens_retreat "Consider for men's retreat"]
    [:link_vimeo "Primary Vimeo link"] [:vimeo_video_title "Primary Vimeo video title"] [:link_youtube "YouTube link"]
    [:sermon_title_slide_time_vimeo "Sermon slide time · Vimeo"]
    [:sermon_title_slide_time_youtube "Sermon slide time · YouTube"]
@@ -73,6 +73,7 @@
        :vimeo_video_title (metadata/original-title selection)
        :sermon_title_slide_time_vimeo (:sermon-time d)
        :sermon_title_image_path (when (:sermon-evidence-index d) (str "/imports/" (:id selection) "/frame/" (:sermon-evidence-index d)))
+       :i_played (variation/parse-guitar (:i-played d))
        :interest_for_next_mens_retreat false})))
 (defn candidates [data]
   (cond-> (mapv #(assoc % :key (str (:id %))) (:services data)) (:selection data) (conj (incoming data))))

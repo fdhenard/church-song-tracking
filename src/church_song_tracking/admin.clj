@@ -41,6 +41,7 @@
 (def entities
   {"services" {:table :church_service :label "Services" :singular "Service"
                :fields [[:date "Date" :date true] [:title "Service title" :text true]
+                        [:i_played "I played" :nullable-boolean]
                         [:preacher_id "Preacher" "people" true] [:song_leader_id "Song leader" "people" true]
                         [:sermon_title "Sermon title" :text true] [:sermon_scripture "Sermon scripture" :text] [:sermon_series_id "Sermon series" "series"]
                         [:sermon_topic "Sermon topic" :text] [:holiday_id "Occasion" "holidays"]
@@ -458,6 +459,7 @@
 (defn service-merge-value [ds row field]
   (let [value (get row field) entity (case field :preacher_id "people" :song_leader_id "people" :sermon_series_id "series" :holiday_id "holidays" nil)]
     (cond
+      (= field :i_played) (variation/guitar-label value)
       (or (nil? value) (and (string? value) (str/blank? value))) "—"
       (= field :sermon_title_image_path) "Title slide available"
       (and entity (not= "incoming" (:key row))) (or (:name (record ds entity value)) "—")
@@ -1141,7 +1143,7 @@
                                       :id)))
               records (if (= entity "services") (reverse records) records)
               columns (cond
-                        (= entity "services") [[:date "Date" :date] [:vimeo_video_title "Livestream name" :text] [:is_merged "Recording sources" :boolean] [:sermon_title "Sermon" :text] [:preacher_id "Preacher" "people"] [:song_leader_id "Song leader" "people"]]
+                        (= entity "services") [[:date "Date" :date] [:vimeo_video_title "Livestream name" :text] [:is_merged "Recording sources" :boolean] [:sermon_title "Sermon" :text] [:preacher_id "Preacher" "people"] [:song_leader_id "Song leader" "people"] [:i_played "I played" :nullable-boolean]]
                         (= entity "songs") (conj (vec (:fields config)) [:song-tags "Tags" :text])
                         (#{"performances" "variations"} entity) (take 5 (:fields config))
                         :else (take 4 (:fields config)))]
@@ -1262,6 +1264,17 @@
      [:label.field {:for "new-song-tags"} [:span "Add tags (comma separated)"]
       [:input {:id "new-song-tags" :type "text" :name "new-tags" :value (or (:new-tags submitted) "") :placeholder "Christmas, Easter, Missions"}]]]))
 
+(defn- variation-example-link [row]
+  (when-let [link (some-> (:example_link row) str/trim not-empty)]
+    (try
+      (let [uri (java.net.URI. link)]
+        (when (and (#{"http" "https"} (some-> (.getScheme uri) str/lower-case))
+                   (.getHost uri)
+                   (<= (.getPort uri) 65535))
+          [:p [:a.button.secondary {:href link :target "_blank" :rel "noopener noreferrer"}
+               "Open example"]]))
+      (catch java.net.URISyntaxException _ nil))))
+
 (defn edit-page
   ([req] (edit-page req nil nil))
   ([req error submitted]
@@ -1284,14 +1297,19 @@
                [:div.heading [:div [:h1 (if new? (str "Add " (str/lower-case (:singular config))) (label-for entity row))]
                               [:p.muted (if new? "Add a record to your library." "Edit details and save your changes.")]]]
                (when (and (= entity "performances") (not new?))
-                 (when-let [{:keys [url timestamp]} (performance-video/playback-link conn row)]
-                   [:p [:a.button.secondary {:href url :target "_blank" :rel "noopener noreferrer"}
-                        (str "Watch on Vimeo at " timestamp " ↗")]]))
+                 [:div.actions
+                  (when-let [variation-id (:song_variation_id row)]
+                    [:a.button.secondary {:href (str "/variations/" variation-id)} "Open variation"])
+                  (when-let [{:keys [url timestamp]} (performance-video/playback-link conn row)]
+                    [:a.button.secondary {:href url :target "_blank" :rel "noopener noreferrer"}
+                     (str "Watch on Vimeo at " timestamp " ↗")])])
                (when error [:div.error {:role "alert"} error])
                (when (= "services-merged" (get-in req [:params "notice"])) [:p.notice "Services merged. Kept performances, source links, and merge history are preserved."])
                (when (and (= entity "services") (not new?)) (service-reconciliation-panel conn (:id row)))
                (when (and (= entity "services") (not new?)) [:p [:a.button.secondary {:href (str "/services/merge?group=" (:id row))} "Compare possible duplicate services"]])
                (when (= "variations-merged" (get-in req [:params "notice"])) [:p.notice "Variations merged. All performance references now use this variation."])
+               (when (and (= entity "variations") (not new?))
+                 (variation-example-link row))
                (when (and (= entity "variations") (not new?))
                  [:p [:a.button.secondary {:href (variation-merge-link (:id row))} "Compare and merge duplicate variations"]])
                (when (= "songs-merged" (get-in req [:params "notice"])) [:p.notice "Songs merged. All performance references and distinct variations are preserved."])
@@ -1733,7 +1751,7 @@
                (when (:analysis-notes data) [:p.notice (:analysis-notes data)])
                (when (or (:extracted_data selection) (:range_needs_ocr selection))
                  [:section.card [:h2 "Start over with a different OCR range"]
-                  [:p "Discard the range, extracted slides, and song / sermon review fields. Service date, title, leader, and preacher are kept. The downloaded video and reusable OCR cache are kept."]
+                  [:p "Discard the range, extracted slides, and song / sermon review fields. Service date, title, I Played, leader, and preacher are kept. The downloaded video and reusable OCR cache are kept."]
                   [:form {:method "post" :action (str "/imports/" id)} (token)
                    [:input {:type "hidden" :name "revision" :value (:revision selection)}]
                    [:button.secondary {:name "action" :value "discard-ocr"} "Discard OCR and choose range again"]]])
@@ -1769,14 +1787,14 @@
                 [:input {:type "hidden" :name "revision" :value (:revision selection)}]
                 [:input {:type "hidden" :name "song-count" :value (count songs)}]
                 [:h2 "Service details"]
-                [:div.fields (for [field (take 5 review/service-fields)] (field-view nil data field))]
+                [:div.fields (for [field review/service-fields] (field-view nil data field))]
                 [:h2 "Sermon details to import"]
                 [:div.review-source-pair {:data-source-video (:vimeo_url selection)}
                  (source-slide-panel id (:revision selection) "sermon-evidence-index" (:sermon-evidence-index data) source-frames (:vimeo_url selection))
                  [:div [:p.muted "Check the sermon title, series, and slide time against this source. Verify other service fields separately."]
                   (when (:sermon-suggestion-notes data) [:p.notice (:sermon-suggestion-notes data)])
                   (when (:sermon-reference data) [:p "Scripture read from slide: " (:sermon-reference data)])
-                  [:div.fields (for [field (drop 5 review/service-fields)] (field-view nil data field))]]]
+                  [:div.fields (for [field review/sermon-fields] (field-view nil data field))]]]
                 [:h2 "Songs in service order"]
                 [:p.muted "Order is calculated from title / author slide time, using song start time when the slide time is missing, and saved when you approve. Equal times retain their displayed sequence. Save the draft to refresh the sequence. Use m:ss or h:mm:ss for timestamps. Leave unused song rows completely blank. Remove an extra performance with Remove performance; this also saves your other edits. Titles and authors are required. Prefer the title / author slide time; if unavailable, provide a song start time instead. Song start time is otherwise optional."]
                 (for [[i song] (map-indexed vector songs)]

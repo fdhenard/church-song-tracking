@@ -21,6 +21,7 @@
                                   (comp - :order_in_service) (comp - :id))
                             #(compare %2 %1) history)
             body (:body (admin/app {:request-method :get :uri (str "/variations/" variation-id)}))
+            performance-body (:body (admin/app {:request-method :get :uri (str "/performances/" (:id (first sorted)))}))
             song-id (:song_id (admin/record ds "variations" variation-id))
             song-body (:body (admin/app {:request-method :get :uri (str "/songs/" song-id)}))
             leaders-by-service (into {} (map (juxt :id :song_leader_id)) (admin/rows ds "services"))
@@ -28,9 +29,18 @@
             leader-name (:name (admin/record ds "people" leader-id))]
         (is (= (mapv (comp str :id) sorted) (mapv second (re-seq #"href=\"/performances/(\d+)\"" body))))
         (is (.contains body (str "href=\"/services/" (:church_service_id (first sorted)) "\"")))
+        (is (str/includes? performance-body (str "href=\"/variations/" variation-id "\"")))
         (doseq [history-page [body song-body]]
           (is (str/includes? history-page "<th>Worship leader</th>"))
-          (is (str/includes? history-page (str "<td>" leader-name "</td>")))))
+          (is (str/includes? history-page (str "<td>" leader-name "</td>"))))
+        (doseq [[link expected-href] [["https://example.org/watch?v=123&t=30" "https://example.org/watch?v=123&amp;t=30"]
+                                      ["https:///watch" nil] ["javascript:alert(1)" nil] [nil nil]]]
+          (sql/update! ds :song_variation {:example_link link} {:id variation-id})
+          (let [body (:body (admin/app {:request-method :get :uri (str "/variations/" variation-id)}))
+                anchor (re-find #"<a [^>]*>Open example</a>" body)]
+            (if expected-href
+              (is (str/includes? (or anchor "") (str "href=\"" expected-href "\"")))
+              (is (nil? anchor))))))
       (doseq [entity (keys admin/entities)]
         (is (= 200 (:status (admin/app {:request-method :get :uri (str "/" entity) :headers {}}))))
         (is (= 200 (:status (admin/edit-page (request entity "new" {}))))))
@@ -106,6 +116,10 @@
             save (fn [name params]
                    (admin/save! (request "services" service-id (assoc params "occasion" name))))
             occasion-id #(:holiday_id (admin/record ds "services" service-id))]
+        (is (nil? (:i_played service)))
+        (doseq [[choice expected] [["true" true] ["false" false] ["review" nil]]]
+          (is (= 303 (:status (save "" (assoc fields "i_played" choice)))))
+          (is (= expected (:i_played (admin/record ds "services" service-id)))))
         (is (= 422 (:status (save "Church Picnic" (assoc fields "preacher_id" "999999")))))
         (is (empty? (sql/find-by-keys ds :holiday {:name "Church Picnic"} admin/opts)))
         (is (= 303 (:status (save " Church Picnic " fields))))

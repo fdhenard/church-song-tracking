@@ -76,7 +76,7 @@
       (vimeo/select! {"links" "https://vimeo.com/123"})
       (let [id (:id (first (vimeo/queue))) folder (io/file (config/get-video-cache-dir) (str id))
             cached (io/file folder "local-ocr" "frame.json")
-            draft {:date "2026-10-25" :title "My title" :leader "Leader" :preacher "Preacher"
+            draft {:i-played "true" :date "2026-10-25" :title "My title" :leader "Leader" :preacher "Preacher"
                    :sermon-title "Wrong sermon" :songs [{:title "Wrong range song"}]}]
         (.mkdirs (.getParentFile cached))
         (spit cached "cached text") (spit (io/file folder "metadata.json") "{\"duration\":100}")
@@ -89,7 +89,7 @@
           (is (= "downloaded" (:job_status row)))
           (is (= 0 (:trim_start_seconds row))) (is (nil? (:trim_end_seconds row)))
           (is (nil? (:extracted_data row))) (is (:range_needs_ocr row))
-          (is (= (select-keys draft [:date :title :leader :preacher]) (review/draft row)))
+          (is (= (select-keys draft [:date :title :leader :preacher :i-played]) (review/draft row)))
           (is (= "cached text" (slurp cached)))
           (is (= "original-video" (slurp (jobs/downloaded-file id))))
           (is (thrown? clojure.lang.ExceptionInfo (review/approve! id 3)))

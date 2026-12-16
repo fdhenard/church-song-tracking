@@ -20,9 +20,10 @@
             [next.jdbc.sql :as sql]))
 
 (def service-fields
-  [[:date "Service date" :date] [:title "Service title" :text]
-   [:leader "Song leader" :text] [:preacher "Preacher" :text] [:holiday "Occasion (optional)" :text]
-   [:sermon-title "Sermon title" :text] [:sermon-scripture "Sermon scripture" :text] [:sermon-series "Sermon series" :text]
+  [[:date "Service date" :date] [:title "Service title" :text] [:i-played "I Played" :nullable-boolean]
+   [:leader "Song leader" :text] [:preacher "Preacher" :text] [:holiday "Occasion (optional)" :text]])
+(def sermon-fields
+  [[:sermon-title "Sermon title" :text] [:sermon-scripture "Sermon scripture" :text] [:sermon-series "Sermon series" :text]
    [:sermon-time "Sermon title slide time" :text] [:sermon-topic "Sermon topic" :text]])
 (def song-fields
   [[:title "Song title"] [:author "Author(s) on slide"]
@@ -175,7 +176,7 @@
     (when-not (and n (<= 0 n 100)) (throw (ex-info "Invalid song count." {})))
     (when (and (some? removed-index) (not (<= 0 removed-index (dec n))))
       (throw (ex-info "Invalid song row. Reload this page." {})))
-    (assoc (into {} (for [[key] service-fields] [key (str/trim (get params (name key) ""))]))
+    (assoc (into {} (for [[key] (concat service-fields sermon-fields)] [key (str/trim (get params (name key) ""))]))
       :sermon-evidence-index (evidence-index (get params "sermon-evidence-index" ""))
       :songs (->> (range n)
                   (remove #(= removed-index %))
@@ -274,7 +275,8 @@
           series (when-let [s (optional (:sermon-series data))] (ensure! tx :sermon_series {:name s}))
           holiday (when-let [s (optional (:holiday data))] (ensure! tx :holiday {:name s}))
           service-id (:id (sql/insert! tx :church_service
-                            {:date (:date data) :title (:title data) :link_vimeo (:vimeo_url row)
+                            {:date (:date data) :title (:title data) :i_played (variation/parse-guitar (:i-played data))
+                             :link_vimeo (:vimeo_url row)
                              :vimeo_video_title (metadata/original-title row)
                              :preacher_id preacher :song_leader_id leader :sermon_series_id series :holiday_id holiday
                              :sermon_title (:sermon-title data) :sermon_scripture (optional (:sermon-scripture data)) :sermon_topic (optional (:sermon-topic data))

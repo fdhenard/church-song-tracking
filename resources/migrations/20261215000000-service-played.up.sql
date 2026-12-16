@@ -1,0 +1,1 @@
+ALTER TABLE church_service ADD COLUMN i_played BOOLEAN DEFAULT NULL;
