@@ -12,7 +12,7 @@
 
 (defn queue [ds today]
   (let [rows (sql/query ds
-               ["select v.id, v.variation_name, v.prominent_electric_guitar, s.name, s.artist,
+               ["select v.id, v.variation_name, v.electric_guitar_importance, s.name, s.artist,
                         practice.last_practiced, coalesce(usage.service_count, 0) as service_count,
                         song_usage.last_played
                  from song_variation v
@@ -34,11 +34,11 @@
                variation/opts)
         max-services (reduce max 1 (map :service_count rows))]
     (->> rows
-         (map (fn [{:keys [last_practiced last_played prominent_electric_guitar service_count] :as row}]
+         (map (fn [{:keys [last_practiced last_played electric_guitar_importance service_count] :as row}]
                 (let [days (when last_practiced
                              (.between ChronoUnit/DAYS (LocalDate/parse (str last_practiced)) today))
                       practice-points (* 45 (/ (min 90 (max 0 (or days 90))) 90.0))
-                      guitar-points (if (true? prominent_electric_guitar) 30 0)
+                      guitar-points (* 3 (or electric_guitar_importance 0))
                       cooldown? (and last_played
                                      (<= (.between ChronoUnit/DAYS (LocalDate/parse (str last_played)) today)
                                          cooldown-days))

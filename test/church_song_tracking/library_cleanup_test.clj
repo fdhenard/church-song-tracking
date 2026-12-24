@@ -13,7 +13,7 @@
           person (insert :person {:name "Person"})
           service (insert :church_service {:date (java.time.LocalDate/parse "2026-01-01") :title "Service" :sermon_title "Sermon" :preacher_id person :song_leader_id person})
           song (fn [name] (insert :song {:name name :artist "Author"}))
-          variation (fn [song name] (insert :song_variation {:song_id song :variation_name name :prominent_electric_guitar false}))
+          variation (fn [song name] (insert :song_variation {:song_id song :variation_name name :electric_guitar_importance 1}))
           used (song "Used") uv (variation used "Used") spare (variation used "Unused setting")
           unused (song "Unused") v1 (variation unused "Default") v2 (variation unused "Alternate")
           empty (song "No variations")

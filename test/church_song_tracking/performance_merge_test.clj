@@ -10,7 +10,7 @@
   (fn []
    (let [{:keys [a b p1 p2] :as data} (fixture/fixture) ds (db/get-datasource)
          song (fixture/insert! :song {:name "A completely different OCR title" :artist "Other author"})
-         variation (fixture/insert! :song_variation {:song_id song :variation_name "Acoustic" :example_link "https://example.org/arrangement" :prominent_electric_guitar true})]
+         variation (fixture/insert! :song_variation {:song_id song :variation_name "Acoustic" :example_link "https://example.org/arrangement" :electric_guitar_importance 10})]
     (sql/update! ds :song_performance {:time_in_service_youtube "1:00"} {:id p1})
     (sql/update! ds :song_performance {:song_variation_id variation :time_in_service_vimeo "2:00" :song_start_time_vimeo "2:05" :title_image_path "/permanent/test.jpg"} {:id p2})
     (let [k1 (str "performance-" p1) k2 (str "performance-" p2)
@@ -35,7 +35,7 @@
       (is (= original-song (:song_id v)))
       (is (= "Acoustic" (:variation_name v)))
       (is (= "https://example.org/arrangement" (:example_link v)))
-      (is (true? (:prominent_electric_guitar v))))
+      (is (= 10 (:electric_guitar_importance v))))
      (is (nil? (sql/get-by-id ds :song_performance p2 vimeo/opts)))
      (is (= p1 (merge/performance-canonical-id ds p2)))
      (is (= (str "/performances/" p1) (get-in (admin/edit-page {:path-params {:entity "performances" :id (str p2)}}) [:headers "Location"])))
@@ -49,7 +49,7 @@
    (let [{:keys [a p1 p2 p3] :as data} (fixture/fixture) ds (db/get-datasource)
          original-id (:song_variation_id (sql/get-by-id ds :song_performance p1 vimeo/opts))
          other (fixture/insert! :song {:name "Song" :artist "Other author"})
-         source-id (fixture/insert! :song_variation {:song_id other :variation_name "Default" :prominent_electric_guitar true})]
+         source-id (fixture/insert! :song_variation {:song_id other :variation_name "Default" :electric_guitar_importance 10})]
     (sql/update! ds :song_performance {:song_variation_id source-id} {:id p2})
     (let [k1 (str "performance-" p1) k2 (str "performance-" p2)
           input (assoc (fixture/params data) (str "merge-" k2) k1 (str "pick-" k1 "-variation") k2)
@@ -62,7 +62,7 @@
      (is (clojure.string/includes? (:body (admin/service-merge-confirmation {:params input} planned)) "Shared variation decision"))
      (is (= a (merge/merge! (assoc input (str "approve-shared-variation-" original-id) "yes"))))
      (is (= "Default" (:variation_name (sql/get-by-id ds :song_variation original-id vimeo/opts))))
-     (is (true? (:prominent_electric_guitar (sql/get-by-id ds :song_variation original-id vimeo/opts))))
+     (is (= 10 (:electric_guitar_importance (sql/get-by-id ds :song_variation original-id vimeo/opts))))
      (is (= original-id (:song_variation_id (sql/get-by-id ds :song_performance p3 vimeo/opts))))
      (is (nil? (sql/get-by-id ds :song_variation source-id vimeo/opts))))))))
 (deftest unshared-conflicting-variation-is-reconciled-without-renaming
@@ -73,7 +73,7 @@
          song-id (:song_id (sql/get-by-id ds :song_variation original-id vimeo/opts))
          unrelated (fixture/insert! :song_variation {:song_id song-id :variation_name "Unrelated"})
          other (fixture/insert! :song {:name "Song" :artist "Other author"})
-         source-id (fixture/insert! :song_variation {:song_id other :variation_name "Default" :example_link "https://example.org/chosen" :prominent_electric_guitar true})]
+         source-id (fixture/insert! :song_variation {:song_id other :variation_name "Default" :example_link "https://example.org/chosen" :electric_guitar_importance 10})]
     (sql/update! ds :song_performance {:song_variation_id unrelated} {:id p3})
     (sql/update! ds :song_performance {:song_variation_id source-id} {:id p2})
     (let [k1 (str "performance-" p1) k2 (str "performance-" p2)
@@ -119,7 +119,7 @@
   (fn []
    (let [{:keys [a p1]} (fixture/fixture) ds (db/get-datasource)
          original-variation (:song_variation_id (sql/get-by-id ds :song_performance p1 vimeo/opts))]
-    (sql/update! ds :song_variation {:example_link "https://example.org/original" :prominent_electric_guitar true} {:id original-variation})
+    (sql/update! ds :song_variation {:example_link "https://example.org/original" :electric_guitar_importance 10} {:id original-variation})
     (vimeo/select! {"links" "https://vimeo.com/333"})
     (let [selection (:id (first (vimeo/queue)))
           draft (assoc-in fixture/draft [:songs 0 :author] "Correct incoming author")]
@@ -135,7 +135,7 @@
        (is (= "Correct incoming author" (:artist song)))
        (is (= "Default" (:variation_name v)))
        (is (= "https://example.org/original" (:example_link v)))
-       (is (true? (:prominent_electric_guitar v)))
+       (is (= 10 (:electric_guitar_importance v)))
        (is (not= original-variation (:id v)))
        (is (= 1 (count (sql/find-by-keys ds :song_variation {:song_id (:song_id v)} vimeo/opts)))))))))))
 

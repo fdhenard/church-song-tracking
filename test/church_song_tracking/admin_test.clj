@@ -64,9 +64,9 @@
             page #(admin/app {:request-method :get :uri path :headers {}})
             ids (mapv (fn [[name guitar]]
                         (:id (sql/insert! ds :song_variation
-                               {:song_id song :variation_name name :prominent_electric_guitar guitar}
+                               {:song_id song :variation_name name :electric_guitar_importance guitar}
                                admin/opts)))
-                      [["Guitar review A" nil] ["Guitar review B" nil] ["Guitar already decided" false]])
+                      [["Guitar review A" nil] ["Guitar review B" nil] ["Guitar already decided" 1]])
             form (page)
             token (second (re-find #"name=\"__anti-forgery-token\"[^>]*value=\"([^\"]+)\"" (:body form)))
             cookies (get-in form [:headers "Set-Cookie"])
@@ -82,21 +82,21 @@
         (is (str/includes? (:body form) "Guitar review A"))
         (is (str/includes? (:body form) "Guitar review B"))
         (is (not (str/includes? (:body form) "Guitar already decided")))
-        (is (= 422 (:status (save (first ids) "true" "ftp://example.com"))))
-        (is (nil? (:prominent_electric_guitar (admin/record ds "variations" (first ids)))))
+        (is (= 422 (:status (save (first ids) "10" "ftp://example.com"))))
+        (is (nil? (:electric_guitar_importance (admin/record ds "variations" (first ids)))))
         (is (= 303 (:status (save (first ids) "review" "https://example.com/demo"))))
         (is (str/includes? (:body (page)) "Guitar review A"))
         (is (= "https://example.com/demo" (:example_link (admin/record ds "variations" (first ids)))))
-        (is (= 303 (:status (save (first ids) "true" "https://example.com/new-demo"))))
+        (is (= 303 (:status (save (first ids) "10" "https://example.com/new-demo"))))
         (is (not (str/includes? (:body (page)) "Guitar review A")))
         (is (= 303 (:status (save (second ids) "review" "https://example.com/demo"))))
-        (is (= 303 (:status (save (second ids) "false" ""))))
+        (is (= 303 (:status (save (second ids) "1" ""))))
         (is (not (str/includes? (:body (page)) "Guitar review B")))
-        (is (= 303 (:status (save (first ids) "false" ""))))
+        (is (= 303 (:status (save (first ids) "1" ""))))
         (is (= ["https://example.com/new-demo" nil]
                (mapv #(:example_link (admin/record ds "variations" %)) (take 2 ids))))
-        (is (= [true false false]
-               (mapv #(:prominent_electric_guitar (admin/record ds "variations" %)) ids))))
+        (is (= [10 1 1]
+               (mapv #(:electric_guitar_importance (admin/record ds "variations" %)) ids))))
       (is (= 422 (:status (admin/save! (request "people" "new" {"name" " "})))))
       (let [response (admin/save! (request "people" "new" {"name" "<script>alert(1)</script>" "id" "1"}))
             location (get-in response [:headers "Location"])

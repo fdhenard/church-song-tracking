@@ -32,8 +32,8 @@
         (is (nil? (sql/get-by-id ds :song_variation v1 vimeo/opts)))
         (is (nil? (sql/get-by-id ds :song_variation v2 vimeo/opts)))
         (is (= a (:song_id (sql/get-by-id ds :song_variation v3 vimeo/opts))))
-        (is (= (select-keys kept-before [:variation_name :example_link :prominent_electric_guitar])
-               (select-keys (sql/get-by-id ds :song_variation v3 vimeo/opts) [:variation_name :example_link :prominent_electric_guitar])))
+        (is (= (select-keys kept-before [:variation_name :example_link :electric_guitar_importance])
+               (select-keys (sql/get-by-id ds :song_variation v3 vimeo/opts) [:variation_name :example_link :electric_guitar_importance])))
         (let [after (sql/query ds ["select * from song_performance order by id"] vimeo/opts)]
           (is (= (mapv #(dissoc % :song_variation_id) before) (mapv #(dissoc % :song_variation_id) after)))
           (is (every? #(= v3 (:song_variation_id %)) after)))

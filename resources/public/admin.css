@@ -47,3 +47,12 @@ textarea{width:100%;border:1px solid #cdd6ca;border-radius:4px;padding:12px;font
   .vimeo-refreshing::before { animation: vimeo-spin .8s linear infinite; }
 }
 @keyframes vimeo-spin { to { transform: rotate(360deg); } }
+
+[data-examples] { min-width: 0; border: 1px solid #d3dbd0; border-radius: 8px; padding: 14px; }
+.fields > [data-examples] { grid-column: 1 / -1; }
+[data-example-row] { display: grid; gap: 10px; margin-bottom: 14px; justify-items: start; }
+[data-example-row] .field { width: 100%; min-width: 0; }
+[data-example-row] + [data-example-row] { border-top: 1px solid #d3dbd0; padding-top: 14px; }
+@media (min-width: 900px) {
+  .fields > [data-examples] > [data-example-row] { grid-template-columns: 1fr 2fr auto; align-items: end; }
+}

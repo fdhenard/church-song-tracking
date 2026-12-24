@@ -53,7 +53,7 @@
             insert (fn [table data] (:id (sql/insert! ds table data vimeo/opts)))
             leader (insert :person {:name "Leader"})
             song (insert :song {:name "Example song" :artist "Writer"})
-            variation (insert :song_variation {:song_id song :variation_name "Default" :prominent_electric_guitar false})
+            variation (insert :song_variation {:song_id song :variation_name "Default" :electric_guitar_importance 1})
             service (insert :church_service {:date (java.time.LocalDate/parse "2026-01-01") :title "Sunday"
                                             :sermon_title "Sent" :song_leader_id leader :preacher_id leader})
             _ (doseq [order [1 2]] (insert :song_performance {:church_service_id service :song_variation_id variation :order_in_service order}))

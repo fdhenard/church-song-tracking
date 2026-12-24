@@ -6,16 +6,17 @@
             [church-song-tracking.admin :as admin]
             [church-song-tracking.import-review :as review]))
 (deftest missing-values-default-to-review
-  (is (nil? (:prominent_electric_guitar (admin/parse-data "variations" {"song_id" "1" "variation_name" "Test"}))))
+  (is (nil? (:electric_guitar_importance (admin/parse-data "variations" {"song_id" "1" "variation_name" "Test"}))))
   (is (nil? (get-in (review/parse-form {"song-count" "1"}) [:songs 0 :variation-guitar])))
   (is (= ["review"] (for [[_ attrs] (variation/guitar-options nil) :when (:selected attrs)] (:value attrs)))))
-(deftest three-states-survive-forms
-  (doseq [[input expected label] [["true" true "Yes"] ["false" false "No"] ["review" nil "Review"]]]
-    (is (= expected (:prominent_electric_guitar (admin/parse-data "variations"
-                           {"song_id" "1" "variation_name" "Test" "prominent_electric_guitar" input}))))
+(deftest ratings-survive-forms
+  (doseq [[input expected label] [["10" 10 "10"] ["1" 1 "1"] ["6" 6 "6"] ["review" nil "Review"]]]
+    (is (= expected (:electric_guitar_importance (admin/parse-data "variations"
+                           {"song_id" "1" "variation_name" "Test" "electric_guitar_importance" input}))))
     (is (= expected (get-in (review/parse-form {"song-count" "1" "song-0-variation-guitar" input}) [:songs 0 :variation-guitar])))
     (is (= label (variation/guitar-label expected))))
-  (is (thrown? clojure.lang.ExceptionInfo (variation/parse-guitar "invalid"))))
+  (doseq [input ["invalid" "0" "11" "1.5" "true"]]
+    (is (thrown? clojure.lang.ExceptionInfo (variation/parse-guitar input)))))
 (deftest migration-converts-old-false-and-defaults-to-review
   (with-open [conn (jdbc/get-connection {:dbtype "h2:mem" :dbname "guitar-migration"})]
     (jdbc/execute! conn ["create table song_variation (id int primary key, prominent_electric_guitar boolean not null default false)"])
@@ -26,5 +27,12 @@
     (is (= [[1 true] [2 nil] [3 nil]]
            (rest (jdbc/execute! conn ["select * from song_variation order by id"] {:builder-fn next.jdbc.result-set/as-arrays}))))
     (jdbc/execute! conn ["update song_variation set prominent_electric_guitar=false where id=3"])
-    (is (= false (get-in (jdbc/execute! conn ["select prominent_electric_guitar from song_variation where id=3"] {:builder-fn next.jdbc.result-set/as-arrays}) [1 0])))))
+    (doseq [statement (str/split (slurp "resources/migrations/20261224000003-electric-guitar-importance.up.sql") #"--;;")]
+      (jdbc/execute! conn [statement]))
+    (is (= [[1 10] [2 nil] [3 1]]
+           (rest (jdbc/execute! conn ["select id, electric_guitar_importance from song_variation order by id"]
+                                {:builder-fn next.jdbc.result-set/as-arrays}))))
+    (doseq [rating [0 11]]
+      (is (thrown? java.sql.SQLException
+                   (jdbc/execute! conn ["update song_variation set electric_guitar_importance=?" rating]))))))
 (let [result (run-tests)] (when (pos? (+ (:fail result) (:error result))) (System/exit 1)))

@@ -57,7 +57,7 @@
    "holidays" {:table :holiday :label "Occasions" :singular "Occasion" :fields [[:name "Name" :text true]]}
    "variations" {:table :song_variation :label "Variations" :singular "Variation"
                  :fields [[:song_id "Song" "songs" true] [:variation_name "Variation name" :text true] [:musical_key "Key" :musical-key]
-                          [:example_link "Example link" :url] [:prominent_electric_guitar "Prominent electric guitar" :nullable-boolean]]}
+                          [:example_link "Example links" :examples] [:electric_guitar_importance "Electric guitar importance" :guitar-importance]]}
    "performances" {:table :song_performance :label "Performances" :singular "Performance"
                    :fields [[:church_service_id "Service" "services" true]
                             [:song_variation_id "Song variation" "variations" true]
@@ -102,6 +102,25 @@
                     [:main [:header [:span.eyebrow "WORSHIP LIBRARY"] [:span.local "Local admin"]]
                      content]]]))})
 
+(defn- example-links [row]
+  (for [[url description] (variation/examples row)]
+    [:p description " "
+     (if (variation/valid-url? url)
+       [:a {:href url :target "_blank" :rel "noopener noreferrer"} "Open example"]
+       url)]))
+
+(defn- example-editor [pairs field form-id]
+  [:fieldset {:data-examples true}
+   [:legend "Example links (optional)"]
+   (for [[url description] (or (seq pairs) [["" ""]])]
+     [:div {:data-example-row true}
+      [:label.field [:span "Description"]
+       [:input {:type "text" :name (str field "_description") :value description :form form-id}]]
+      [:label.field [:span "Example URL"]
+       [:input {:type "url" :name field :value url :form form-id :placeholder "https://…"}]]
+      [:button.secondary {:type "button" :data-remove-example true} "Remove link"]])
+   [:button.secondary {:type "button" :data-add-example true} "Add example link"]])
+
 (defn display-value [conn [_ _ type] value]
   (cond (= type "variations") (when value (let [row (record conn type value)]
                                            (str (:name (record conn "songs" (:song_id row))) " · " (:variation_name row))))
@@ -109,7 +128,7 @@
                                              (label-for "services" (record conn "services" value))])
         (string? type) (when value (label-for type (record conn type value)))
         (= type :musical-key) (musical-key/label value)
-        (= type :nullable-boolean) (variation/guitar-label value)
+        (= type :guitar-importance) (variation/guitar-label value)
         (= type :boolean) (if value "Yes" "—")
         (nil? value) "—"
         :else (str value)))
@@ -289,12 +308,12 @@
                   [:datalist {:id "merge-song-artists"} (for [artist (distinct (map :artist songs))] [:option {:value artist}])]]]
                 [:p "Choose which included song supplies each field, or enter corrections below. Choose the song row to update using Retain this song record. Its ID and creation date are kept. References move to that row and the other included song rows are deleted only after confirmation."]
                 [:h2 "Variation fields to preserve"]
-                [:p "Choose which variations to keep. For each variation to delete, choose a kept variation to receive its performances. The kept variation’s name, example link, and guitar setting are preserved. Kept names must be unique within the merged song."]
-                [:div.table-wrap [:table [:thead [:tr [:th "Song"] [:th "Variation"] [:th "Example link"] [:th "Prominent electric guitar"] [:th "Key"] [:th "Merge action"]]]
+                [:p "Choose which variations to keep. For each variation to delete, choose a kept variation to receive its performances. The kept variation’s name, example links, and guitar setting are preserved. Kept names must be unique within the merged song."]
+                [:div.table-wrap [:table [:thead [:tr [:th "Song"] [:th "Variation"] [:th "Example links"] [:th "Electric guitar importance"] [:th "Key"] [:th "Merge action"]]]
                  [:tbody (for [variation variations]
                    [:tr [:td (str "#" (:song_id variation))]
                     [:td [:a {:href (str "/variations/" (:id variation)) :target "_blank" :rel "noopener noreferrer"} (str "#" (:id variation) " · " (:variation_name variation))]]
-                    [:td (or (:example_link variation) "—")] [:td (variation/guitar-label (:prominent_electric_guitar variation))] [:td (musical-key/label (:musical_key variation))]
+                    [:td (example-links variation)] [:td (variation/guitar-label (:electric_guitar_importance variation))] [:td (musical-key/label (:musical_key variation))]
                     [:td [:select {:name (str "variation-choice-" (:id variation)) :aria-label (str "Action for variation #" (:id variation))}
                           [:option {:value "keep" :selected (= "keep" (get-in req [:params (str "variation-choice-" (:id variation))] "keep"))} "Keep this variation"]
                           (for [other variations :when (not= (:id variation) (:id other))]
@@ -319,7 +338,7 @@
               [:li (str "#" (:id v) " · " (:variation_name v)
                         (if-let [destination (get-in variation-plan [:redirects (:id v)])]
                           (str " — delete; move all performances to variation #" destination)
-                          " — keep name, example link, and guitar setting"))])]]
+                          " — keep name, example links, and guitar setting"))])]]
       [:form.card {:method "post" :action "/songs/merge"} (token)
        (for [[key value] (:params req) :when (str/starts-with? key "variation-choice-")]
          [:input {:type "hidden" :name key :value value}])
@@ -396,15 +415,14 @@
                 [:input {:type "hidden" :name "version" :value (variation-merge/fingerprint comparison)}]
                 (for [v candidates] [:input {:type "hidden" :name "candidate" :value (:id v)}])
                 [:h2 "Compare variations"]
-                [:div.table-wrap [:table [:thead [:tr [:th "Include"] [:th "Variation"] [:th "Name"] [:th "Example link"] [:th "Prominent electric guitar"] [:th "Key"] [:th "Performances"] [:th "Added"]]]
+                [:div.table-wrap [:table [:thead [:tr [:th "Include"] [:th "Variation"] [:th "Name"] [:th "Example links"] [:th "Electric guitar importance"] [:th "Key"] [:th "Performances"] [:th "Added"]]]
                  [:tbody (for [v candidates]
                    [:tr
                     [:td [:input {:type "checkbox" :name "source" :value (:id v) :checked (contains? selected (str (:id v))) :aria-label (str "Include variation #" (:id v))}]]
                     [:td [:a {:href (str "/variations/" (:id v)) :target "_blank" :rel "noopener noreferrer"} (str "#" (:id v))]]
                     [:td (:variation_name v)]
-                    [:td (if (re-matches #"https?://[^\s]+" (or (:example_link v) ""))
-                           [:a {:href (:example_link v) :target "_blank" :rel "noopener noreferrer"} (:example_link v)] (or (:example_link v) "—"))]
-                    [:td (variation/guitar-label (:prominent_electric_guitar v))] [:td (musical-key/label (:musical_key v))] [:td (get counts (:id v) 0)] [:td (str (:time_added v))]])]]]
+                    [:td (example-links v)]
+                    [:td (variation/guitar-label (:electric_guitar_importance v))] [:td (musical-key/label (:musical_key v))] [:td (get counts (:id v) 0)] [:td (str (:time_added v))]])]]]
                 [:h2 "Final variation"]
                 [:div.fields
                  [:label.field [:span "Retain this variation record"]
@@ -413,15 +431,16 @@
                  [:label.field [:span "Final variation name"]
                   [:input {:name "variation_name" :required true :maxlength 2000 :list "merge-variation-names" :value (get-in req [:params "variation_name"] (:variation_name first-choice))}]
                   [:datalist {:id "merge-variation-names"} (for [name (distinct (map :variation_name candidates))] [:option {:value name}])]]
-                 [:label.field [:span "Final example link (optional)"]
-                  [:input {:type "url" :name "example_link" :list "merge-variation-links" :value (get-in req [:params "example_link"] (or (:example_link first-choice) ""))}]
-                  [:datalist {:id "merge-variation-links"} (for [link (distinct (keep :example_link candidates))] [:option {:value link}])]]
+                 (example-editor (if (contains? (:params req) "example_link")
+                                   (variation/form-examples (:params req) "example_link")
+                                   (variation/examples first-choice))
+                                 "example_link" nil)
                  [:label.field [:span "Key"]
                   [:select {:name "musical_key"} (musical-key/options (get-in req [:params "musical_key"] (:musical_key first-choice)))]]
-                 [:label.field [:span "Prominent electric guitar"]
+                 [:label.field [:span "Electric guitar importance"]
                   [:select {:name "guitar" :required true}
                    (variation/guitar-options
-                     (get-in req [:params "guitar"] (variation/guitar-value (:prominent_electric_guitar first-choice))))]]]
+                     (get-in req [:params "guitar"] (variation/guitar-value (:electric_guitar_importance first-choice))))]]]
                 [:p "Choose existing field values or enter corrections. The retained record must be selected above. The final name must be unique among this song’s remaining variations."]
                 [:div.actions [:button "Preview variation merge"] [:a.button.secondary {:href "/variations/merge"} "Other duplicate variations"]]]))))))))
 
@@ -431,13 +450,13 @@
       [:h1 "Confirm variation merge"]
       [:section.card [:h2 (str (:name song) " · " (:artist song))]
        [:p (str "Retained variation: #" target " · " (:variation_name final))]
-       [:p (str "Example link: " (or (:example_link final) "None"))]
+       (example-links final)
        [:p (str "Key: " (musical-key/label (:musical_key final)))]
-       [:p (str "Prominent electric guitar: " (variation/guitar-label (:prominent_electric_guitar final)))]
+       [:p (str "Electric guitar importance: " (variation/guitar-label (:electric_guitar_importance final)))]
        [:p (str (count variations) " variations become one. " (count performances) " performance references are preserved across " (count (set (map :church_service_id performances))) " services.")]
        [:ul (for [v variations] [:li (str "#" (:id v) " · " (:variation_name v) (if (= target (:id v)) " (retained)" " (references move to retained variation)"))])]]
       [:form.card {:method "post" :action "/variations/merge"} (token)
-       (for [key ["group" "song" "version" "candidate" "source" "retained" "variation_name" "example_link" "guitar" "musical_key"]
+       (for [key ["group" "song" "version" "candidate" "source" "retained" "variation_name" "example_link" "example_link_description" "guitar" "musical_key"]
              value (variation-merge/values (get-in req [:params key]))]
          [:input {:type "hidden" :name key :value value}])
        [:label.checkbox [:input {:type "checkbox" :name "confirm" :value "yes" :required true}]
@@ -615,8 +634,8 @@
              :let [id (get-in decision [:matching :id])]]
          [:section.notice [:h3 (str "Shared variation decision · " (:song-title decision) " · " (get-in decision [:desired :variation_name]))]
           [:p "These other performances use the conflicting variation. Approving this separate decision applies your selected settings to that shared variation too."]
-          [:p (str "Current settings: " (get-in decision [:matching :example_link]) " · key: " (musical-key/label (get-in decision [:matching :musical_key])) " · electric guitar: " (variation/guitar-label (get-in decision [:matching :prominent_electric_guitar])))]
-          [:p (str "Selected settings: " (get-in decision [:desired :example_link]) " · key: " (musical-key/label (get-in decision [:desired :musical_key])) " · electric guitar: " (variation/guitar-label (get-in decision [:desired :prominent_electric_guitar])))]
+          [:p (str "Current settings: " (variation/examples-label (:matching decision)) " · key: " (musical-key/label (get-in decision [:matching :musical_key])) " · electric guitar importance: " (variation/guitar-label (get-in decision [:matching :electric_guitar_importance])))]
+          [:p (str "Selected settings: " (variation/examples-label (:desired decision)) " · key: " (musical-key/label (get-in decision [:desired :musical_key])) " · electric guitar importance: " (variation/guitar-label (get-in decision [:desired :electric_guitar_importance])))]
           [:ul (for [p (:outside decision)] [:li [:a {:href (str "/performances/" (:id p)) :target "_blank" :rel "noopener noreferrer"}
                                                  (str (:service_date p) " · " (:service_sermon p) " · performance #" (:id p))]])]
           [:label.checkbox [:input {:type "checkbox" :name (str "approve-shared-variation-" id) :value "yes" :required true}]
@@ -698,7 +717,7 @@
                     [:tbody (if (seq records)
                               (for [row records]
                                 [:tr (when leading-action [:td (leading-action row)])
-                                 (for [[key :as field] columns] [:td (if (and (= entity "services") (= key :is_merged)) (if (:is_merged row) (recording-sources-panel conn :service (:id row)) "—") (if (= key :song-tags) (str/join ", " (map :name (song-tags/for-song conn (:id row)))) (display-value conn field (get row key))))])
+                                 (for [[key :as field] columns] [:td (if (and (= entity "services") (= key :is_merged)) (if (:is_merged row) (recording-sources-panel conn :service (:id row)) "—") (if (= key :song-tags) (str/join ", " (map :name (song-tags/for-song conn (:id row)))) (if (= key :example_link) (example-links row) (display-value conn field (get row key)))))])
                                  (when-not leading-action [:td [:a.row-link {:href (url entity (:id row))} "Open →"]])])
                               (list [:tr [:td {:colspan (inc (count columns)) :class "empty"} "No records yet."]]))]]]))
 
@@ -902,7 +921,7 @@
      (page "practice" "Practice Queue"
        [:h1 "Practice Queue"]
        [:p [:a.button.secondary {:href "/practice/history"} "All practice logs"]]
-       [:p (str "Ranked by time since practice (45%), prominent electric guitar (30%), and services in the past "
+       [:p (str "Ranked by time since practice (45%), electric guitar importance (30%), and services in the past "
                 practice/service-lookback-months
                 " months (25%). The time bonus reaches its maximum after 90 days or when no practice is logged. The most-played variation sets the scale for recent service points.")]
        [:p (str "Recent service points are halved through day " practice/cooldown-days
@@ -913,15 +932,15 @@
        (if (seq rows)
          [:div.table-wrap
           [:table
-           [:thead [:tr [:th "Song variation"] [:th "Prominent electric guitar"]
+           [:thead [:tr [:th "Song variation"] [:th "Electric guitar importance"]
                     [:th "Last practiced"] [:th "Recent services"] [:th "Score breakdown"] [:th "Practice actions"]]]
            [:tbody
-            (for [{:keys [id name artist variation_name prominent_electric_guitar
+            (for [{:keys [id name artist variation_name electric_guitar_importance
                           last_practiced days-since-practice service_count score
                           practice-points guitar-points frequency-points cooldown? last_played]} rows]
               [:tr
                [:td [:a {:href (url "variations" id)} (str name " · " variation_name)] [:div.muted artist]]
-               [:td (case prominent_electric_guitar true "Yes" false "No" "Unknown")]
+               [:td (variation/guitar-label electric_guitar_importance)]
                [:td (if last_practiced
                       (str last_practiced " (" (if (zero? days-since-practice)
                                                    "today"
@@ -932,7 +951,7 @@
                      [:summary (format "%.1f / 100" score)]
                      [:ul
                       [:li (format "Time since practice %.1f / 45" practice-points)]
-                      [:li (str "Prominent electric guitar " guitar-points " / 30")]
+                      [:li (str "Electric guitar importance " guitar-points " / 30")]
                       [:li (format "Recent services %.1f / 25" frequency-points)
                        (when cooldown?
                          [:div.muted (str "Halved during cooldown. Song last played " last_played ".")])]]]]
@@ -1034,10 +1053,10 @@
             [:select {:id "statistics-leader" :name "leader"}
              [:option {:value ""} "All worship leaders"]
              (for [row options] [:option {:value (:id row) :selected (= leader (:id row))} (:name row)])]]
-           [:label.field {:for "statistics-guitar"} [:span "Prominent electric guitar"]
+           [:label.field {:for "statistics-guitar"} [:span "Electric guitar importance"]
             [:select {:id "statistics-guitar" :name "guitar"}
              [:option {:value ""} "All guitar settings"]
-             (for [[value label] [["true" "Yes"] ["false" "No"] ["review" "Review"]]]
+             (for [[value label] variation/guitar-choices]
                [:option {:value value :selected (= guitar value)} label])]]
            [:div.actions [:button "Show statistics"] [:a.button.secondary {:href "/statistics"} "Reset filters"]]]
           [:h2 (if selected (str "Top 20 · " (:name selected)) "Top 20 · all worship leaders")]
@@ -1068,39 +1087,35 @@
    (let [variations (sql/query (db/get-datasource)
                      ["select v.*, s.name as song_name, s.artist as song_artist
                        from song_variation v join song s on s.id = v.song_id
-                       where v.prominent_electric_guitar is null
+                       where v.electric_guitar_importance is null
                        order by lower(s.name), s.artist, v.variation_name, v.id"] opts)]
-     (page "variations" "Prominent electric guitar review"
+     (page "variations" "Electric guitar importance review"
        [:a.back {:href "/variations"} "← Variations"]
-       [:h1 "Prominent electric guitar review"]
+       [:h1 "Electric guitar importance review"]
        (when error [:p.notice {:role "alert"} error])
        (if (seq variations)
          [:div.table-wrap
           [:table
            [:thead [:tr [:th "Song"] [:th "Artist"] [:th "Variation"] [:th "Key"]
-                    [:th "Example"] [:th "Prominent electric guitar"]]]
+                    [:th "Example"] [:th "Electric guitar importance"]]]
            [:tbody
-            (for [{:keys [id song_name song_artist variation_name musical_key example_link]} variations
+            (for [{:keys [id song_name song_artist variation_name musical_key] :as row} variations
                   :let [submitted (when (and error (= (str id) (get-in req [:params "variation-id"])))
                                     (:params req))
-                        submitted-link (get submitted "example_link")
                         submitted-guitar (get submitted "guitar")]]
               [:tr
                [:td song_name] [:td song_artist]
                [:td [:a {:href (url "variations" id)} variation_name]]
                [:td (musical-key/label musical_key)]
                [:td
-                [:input {:type "url" :name "example_link"
-                         :value (if (string? submitted-link) submitted-link (or example_link ""))
-                         :form (str "guitar-review-" id)
-                         :aria-label (str "Example link for " song_name " · " variation_name)}]
-                (when (http-link? (or example_link ""))
-                      [:a {:href example_link :target "_blank" :rel "noopener noreferrer"} "Open example"])]
+                (example-links row)
+                (example-editor (if submitted (variation/form-examples submitted "example_link") (variation/examples row))
+                                "example_link" (str "guitar-review-" id))]
                [:td [:form.actions {:method "post" :action guitar-review-path :id (str "guitar-review-" id)}
                      (token)
                      [:input {:type "hidden" :name "variation-id" :value id}]
-                     [:select {:name "guitar" :aria-label (str "Prominent electric guitar for " song_name " · " variation_name)}
-                      (variation/guitar-options (if (#{"true" "false"} submitted-guitar) submitted-guitar "review"))]
+                     [:select {:name "guitar" :aria-label (str "Electric guitar importance for " song_name " · " variation_name)}
+                      (variation/guitar-options (if (variation/guitar-ratings submitted-guitar) submitted-guitar "review"))]
                      [:button "Save"]]]])]]]
          [:p "No variations need guitar review."])))))
 
@@ -1108,22 +1123,18 @@
   (let [id-param (get-in req [:params "variation-id"])
         id (when (string? id-param) (parse-long id-param))
         guitar (get-in req [:params "guitar"])
-        link-param (get-in req [:params "example_link"])
-        link (when (string? link-param) (str/trim link-param))
-        error (cond
-                (not (and id (pos? id) (#{"review" "true" "false"} guitar)))
-                "Choose Yes, No, or Review for a variation."
-
-                (not (and (some? link) (or (str/blank? link) (http-link? link))))
-                "Enter an HTTP or HTTPS example link, or leave it blank.")]
-    (if error
-      (assoc (guitar-review-page req error) :status 422)
-      (do
-        (jdbc/execute-one! (db/get-datasource)
-          ["update song_variation set prominent_electric_guitar = ?, example_link = ?
-            where id = ? and prominent_electric_guitar is null"
-           (variation/parse-guitar guitar) (not-empty link) id])
-        (redirect guitar-review-path)))))
+        params (:params req)]
+    (try
+      (when-not (and id (pos? id) (or (= "review" guitar) (variation/guitar-ratings guitar)))
+        (throw (ex-info "Choose 1–10 or Review for a variation." {})))
+      (let [fields (when (contains? params "example_link")
+                     (variation/example-fields (variation/form-examples params "example_link")))]
+        (sql/update! (db/get-datasource) :song_variation
+                     (assoc fields :electric_guitar_importance (variation/parse-guitar guitar))
+                     ["id = ? and electric_guitar_importance is null" id])
+        (redirect guitar-review-path))
+      (catch clojure.lang.ExceptionInfo e
+        (assoc (guitar-review-page req (.getMessage e)) :status 422)))))
 
 (defn list-page [req]
   (let [entity (get-in req [:path-params :entity]) config (entities entity)]
@@ -1135,7 +1146,7 @@
                                   (rows conn "songs")))
               records (->> (rows conn entity)
                            (filter (fn [row]
-                                     (let [text (str (str/join " " (map #(display-value conn % (get row (first %))) (:fields config)))
+                                     (let [text (str (str/join " " (map #(if (= :example_link (first %)) (variation/examples-label row) (display-value conn % (get row (first %)))) (:fields config)))
                                                      (when (= entity "songs")
                                                        (str " " (str/join " " (map :name (song-tags/for-song conn (:id row)))))))]
                                        (str/includes? (str/lower-case text) (str/lower-case q)))))
@@ -1161,7 +1172,7 @@
                 (when (= entity "songs") [:p [:a.button.secondary {:href "/songs/merge"} "Merge duplicate songs"]])
                 (when (= entity "songs") [:p [:a.button.secondary {:href "/statistics"} "Song usage statistics"]])
                 (when (= entity "variations") [:p [:a.button.secondary {:href "/variations/merge"} "Merge duplicate variations"]])
-                (when (= entity "variations") [:p [:a.button.secondary {:href guitar-review-path} "Review prominent electric guitar"]])
+                (when (= entity "variations") [:p [:a.button.secondary {:href guitar-review-path} "Review electric guitar importance"]])
                 (when (#{"songs" "variations"} entity) [:p [:a.button.secondary {:href (str "/" entity "/unused")} (str "Clean up unused " entity)]])
                 [:form.search {:method "get"} [:input {:name "q" :placeholder (str "Search " (str/lower-case (:label config)) "…") :value q :aria-label "Search"}]
                  [:button.secondary "Search"]]
@@ -1181,7 +1192,7 @@
                       (for [[id text] (choices conn type)] [:option {:value id :selected (= (str value) (str id))} text])]
        (= type :musical-key) [:select attrs (musical-key/options value)]
        (= type :electric-guitarist) [:select attrs (guitarist/options value)]
-       (= type :nullable-boolean) [:select attrs (variation/guitar-options value)]
+       (= type :guitar-importance) [:select attrs (variation/guitar-options value)]
        (= type :boolean) [:input (assoc attrs :type "checkbox" :value "true" :checked (or (= value true) (= value "true")))]
        :else [:input (merge attrs {:type (name type) :value (str value)} (when (= type :number) {:min 1 :step 1}))])]))
 
@@ -1271,17 +1282,6 @@
      [:label.field {:for "new-song-tags"} [:span "Add tags (comma separated)"]
       [:input {:id "new-song-tags" :type "text" :name "new-tags" :value (or (:new-tags submitted) "") :placeholder "Christmas, Easter, Missions"}]]]))
 
-(defn- variation-example-link [row]
-  (when-let [link (some-> (:example_link row) str/trim not-empty)]
-    (try
-      (let [uri (java.net.URI. link)]
-        (when (and (#{"http" "https"} (some-> (.getScheme uri) str/lower-case))
-                   (.getHost uri)
-                   (<= (.getPort uri) 65535))
-          [:p [:a.button.secondary {:href link :target "_blank" :rel "noopener noreferrer"}
-               "Open example"]]))
-      (catch java.net.URISyntaxException _ nil))))
-
 (defn- from-service? [req]
   (and (= "performances" (get-in req [:path-params :entity]))
        (= "1" (get-in req [:params "from-service"]))))
@@ -1327,7 +1327,7 @@
                (when (and (= entity "services") (not new?)) [:p [:a.button.secondary {:href (str "/services/merge?group=" (:id row))} "Compare possible duplicate services"]])
                (when (= "variations-merged" (get-in req [:params "notice"])) [:p.notice "Variations merged. All performance references now use this variation."])
                (when (and (= entity "variations") (not new?))
-                 (variation-example-link row))
+                 (example-links row))
                (when (and (= entity "variations") (not new?))
                  [:p [:a.button.secondary {:href (variation-merge-link (:id row))} "Compare and merge duplicate variations"]])
                (when (= "songs-merged" (get-in req [:params "notice"])) [:p.notice "Songs merged. All performance references and distinct variations are preserved."])
@@ -1339,8 +1339,12 @@
                 (when service-id
                   [:input {:type "hidden" :name "from-service" :value "1"}])
                 [:div.fields (for [[key :as field] (:fields config)]
-                               (if (= key :holiday_id)
-                                 (occasion-field conn values)
+                               (case key
+                                 :holiday_id (occasion-field conn values)
+                                 :example_link (example-editor (if submitted
+                                                                 (variation/form-examples (:params req) "example_link")
+                                                                 (variation/examples values))
+                                                               "example_link" nil)
                                  (field-view conn values field)))]
                 (when (= entity "songs") (song-tag-fields conn (when-not new? (parse-long id)) submitted))
                 [:div.actions [:button "Save changes"] [:a.button.secondary {:href back-url} "Cancel"]]]
@@ -1359,13 +1363,17 @@
                                [:a.button.danger-button {:href (str (url entity id) "/delete")} "Review deletion"]])))))))))
 
 (defn parse-data [entity params]
-  (into {} (for [[key label type required] (:fields (entities entity))
+  (into (if (= entity "variations")
+          (variation/example-fields (variation/form-examples params "example_link"))
+          {})
+        (for [[key label type required] (:fields (entities entity))
+                 :when (not= type :examples)
                  :let [value (str/trim (get params (name key) ""))]]
              (do (when (and required (str/blank? value)) (throw (ex-info (str label " is required.") {})))
                  [key (cond
                         (= type :musical-key) (musical-key/parse-key value)
                         (= type :electric-guitarist) (guitarist/parse value)
-                        (= type :nullable-boolean) (variation/parse-guitar value)
+                        (= type :guitar-importance) (variation/parse-guitar value)
                         (= type :boolean) (= value "true")
                         (str/blank? value) (if (and (= entity "songs") (= key :artist)) "" nil)
                         (= type :date) (try (java.time.LocalDate/parse value) (catch Exception _ (throw (ex-info "Enter a valid date." {}))))
@@ -1805,7 +1813,7 @@
                [:div {:hidden true :id "review-variation-library"}
                 (for [v (sql/query (db/get-datasource) ["select * from song_variation order by variation_name, id"] opts)]
                   [:span {:data-variation-id (:id v) :data-song-id (:song_id v) :data-name (:variation_name v)
-                          :data-musical-key (musical-key/label (:musical_key v)) :data-example (or (:example_link v) "") :data-guitar (variation/guitar-value (:prominent_electric_guitar v))}])]
+                          :data-musical-key (musical-key/label (:musical_key v)) :data-example (variation/examples-label v) :data-guitar (variation/guitar-value (:electric_guitar_importance v))}])]
                [:form.card {:id "review-draft" :method "post" :action (str "/imports/" id)} (token)
                 [:input {:type "hidden" :name "revision" :value (:revision selection)}]
                 [:input {:type "hidden" :name "song-count" :value (count songs)}]
@@ -1851,12 +1859,13 @@
                          [:label.field [:span "Variation name"]
                           [:input {:name (str "song-" i "-variation-name") :value (or (:variation-name song) "")
                                    :maxlength 240 :data-review-variation-name true}]]
-                         [:label.field [:span "Example link (optional)"]
-                          [:input {:type "url" :name (str "song-" i "-variation-example-link")
-                                   :value (or (:variation-example-link song) "")}]]
+                         (example-editor (or (:variation-examples song)
+                                             (when-let [url (not-empty (:variation-example-link song))]
+                                               [[url "Default"]]))
+                                         (str "song-" i "-variation-example-link") nil)
                          [:label.field [:span "Key"]
                           [:select {:name (str "song-" i "-variation-key")} (musical-key/options (:variation-key song))]]
-                         [:label.field [:span "Prominent electric guitar"]
+                         [:label.field [:span "Electric guitar importance"]
                           [:select {:name (str "song-" i "-variation-guitar")}
                            (variation/guitar-options (:variation-guitar song))]]
                          [:p.muted "Created when you approve. These fields take precedence over the dropdown. A matching name reuses the existing variation and settings; choose a unique name to use different settings."]]])

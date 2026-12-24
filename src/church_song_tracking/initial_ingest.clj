@@ -87,7 +87,8 @@
             variation-id (ensure-record! tx :song_variation
                            {:song_id song-id :variation_name "Default"
                             :example_link (present (:example-link row))
-                            :prominent_electric_guitar (when (= "y" (str/lower-case (:prominent-electric-guitar row))) true)})]
+                            :example_description (when (present (:example-link row)) "Default")
+                            :electric_guitar_importance (when (= "y" (str/lower-case (:prominent-electric-guitar row))) 10)})]
         (sql/insert! tx :song_performance
           {:song_variation_id variation-id :church_service_id service-id
            :order_in_service order

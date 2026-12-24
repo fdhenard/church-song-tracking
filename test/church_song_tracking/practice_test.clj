@@ -25,7 +25,7 @@
             today (LocalDate/now)
             insert (fn [table row] (:id (sql/insert! ds table row variation/opts)))
             song (insert :song {:name "Example Song" :artist "Example Artist"})
-            electric (insert :song_variation {:song_id song :variation_name "Electric" :prominent_electric_guitar true})
+            electric (insert :song_variation {:song_id song :variation_name "Electric" :electric_guitar_importance 10})
             acoustic (insert :song_variation {:song_id song :variation_name "Acoustic"})
             leader (insert :person {:name "Leader"})
             service (fn [date] (insert :church_service {:date date :title (str date) :sermon_title "Sermon"
@@ -42,11 +42,14 @@
         (is (= [[45.0 30 0.0] [45.0 0 25.0]]
                (mapv (juxt :practice-points :guitar-points :frequency-points) (ranked))))
         (is (= [0 1] (mapv :service_count (ranked))))
+        (sql/update! ds :song_variation {:electric_guitar_importance 5} {:id electric})
+        (is (= [[acoustic 0] [electric 15]] (mapv (juxt :id :guitar-points) (ranked))))
+        (sql/update! ds :song_variation {:electric_guitar_importance 10} {:id electric})
         (let [response (admin/app {:request-method :get :uri "/practice"})]
           (is (= 200 (:status response)))
           (is (.contains (:body response) "services in the past 18 months"))
           (is (.contains (:body response) "75.0 / 100"))
-          (is (.contains (:body response) "Prominent electric guitar 30 / 30"))
+          (is (.contains (:body response) "Electric guitar importance 30 / 30"))
           (is (.contains (:body response) (str "href=\"/practice/" electric "\"")))
           (is (.contains (:body response) (str "href=\"/practice/" acoustic "\"")))
           (is (= 303 (:status (submit-form response "/practice" (str "variation_id=" electric "&practiced_on=" today))))))

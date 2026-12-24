@@ -84,7 +84,7 @@
                              s (when v (sql/get-by-id ds :song (:song_id v) vimeo/opts))]]
                    (assoc p :key (str "performance-" (:id p)) :service-key (str (:church_service_id p))
                             :variation-id (:id v) :song-id (:song_id v) :song-title (:name s) :song-author (:artist s) :variation (:variation_name v)
-                            :variation-key (:musical_key v) :variation-example-link (:example_link v) :variation-guitar (:prominent_electric_guitar v)
+                            :variation-key (:musical_key v) :variation-examples (select-keys v [:example_link :example_description :additional_examples]) :variation-guitar (:electric_guitar_importance v)
                             :image-url (when (:title_image_path p) (str "/performances/" (:id p) "/title-image"))))
         pending (when (:selection data)
                   (for [[i s] (map-indexed vector (review/order-songs (remove review/blank-song? (get-in data [:draft :songs]))))
@@ -96,7 +96,7 @@
                                           (first (filter #(and (= song-id (:song_id %)) (= "default" (variation/name-key (:variation_name %)))) (:song-variations data))))]]
                     {:key (str "incoming-" i) :service-key "incoming" :order_in_service (or (:order s) (inc i))
                      :variation-id (:id default) :song-id song-id :song-title (or (:name existing) (:title s)) :song-author (or (:artist existing) (:author s)) :variation (or (:variation_name default) "Default")
-                     :variation-key (:musical_key default) :variation-example-link (:example_link default) :variation-guitar (:prominent_electric_guitar default)
+                     :variation-key (:musical_key default) :variation-examples (select-keys default [:example_link :example_description :additional_examples]) :variation-guitar (:electric_guitar_importance default)
                      :time_in_service_vimeo (if (seq (:slide s)) (:slide s) (:start s))
                      :song_start_time_vimeo (:start s)
                      :image-url (when (:evidence-index s) (str "/imports/" (get-in data [:selection :id]) "/frame/" (:evidence-index s)))}))]
@@ -122,8 +122,8 @@
 (defn performance-field-label [row field]
   (case field
     :song (str (:song-title row) " · " (:song-author row))
-    :variation (str (:variation row) " · key: " (musical-key/label (:variation-key row)) " · example: " (or (:variation-example-link row) "none")
-                    " · electric guitar: " (variation/guitar-label (:variation-guitar row)))
+    :variation (str (:variation row) " · key: " (musical-key/label (:variation-key row)) " · example: " (or (not-empty (variation/examples-label (:variation-examples row))) "none")
+                    " · electric guitar importance: " (variation/guitar-label (:variation-guitar row)))
     :title_image_path (if (:image-url row) "Slide available" "No slide")
     (or (get row field) "—")))
 (defn performance-canonical-id [ds id]
@@ -153,15 +153,16 @@
                                               (throw (ex-info "Choose fields only from this performance and the performances selected to merge into it." {})))
                                             [field source])))]))}))
 
-(defn variation-settings [row] (select-keys row [:example_link :prominent_electric_guitar :musical_key]))
+(defn variation-settings [row] (select-keys row [:example_link :example_description :additional_examples :electric_guitar_importance :musical_key]))
 (defn selected-variation-plan [data performances performance-plan]
   (let [rows (into {} (map (juxt :key identity) performances))
         affected (set (keep :id performances))
         decisions (mapv (fn [p]
                          (let [key (:key p) picks (get-in performance-plan [:fields key])
                                song-row (rows (picks :song)) source (rows (picks :variation))
-                               desired {:musical_key (:variation-key source) :variation_name (:variation source) :example_link (:variation-example-link source)
-                                        :prominent_electric_guitar (:variation-guitar source)}
+                               desired (merge (:variation-examples source)
+                                              {:musical_key (:variation-key source) :variation_name (:variation source)
+                                        :electric_guitar_importance (:variation-guitar source)})
                                matching (when (:song-id song-row)
                                           (first (filter #(and (= (:song-id song-row) (:song_id %))
                                                                (= (variation/name-key (:variation source)) (variation/name-key (:variation_name %))))
@@ -290,7 +291,7 @@
                     song-variation (get original-variations (:song_variation_id (source-row :song)))
                     chosen-variation (get original-variations (:song_variation_id (source-row :variation)))
                     variation-id (ensure-performance-variation! tx
-                                   (assoc (select-keys chosen-variation [:variation_name :example_link :prominent_electric_guitar :musical_key])
+                                   (assoc (select-keys chosen-variation [:variation_name :example_link :example_description :additional_examples :electric_guitar_importance :musical_key])
                                           :variation_name (get-in planned [:performance-plan :variation-names key]) :song_id (:song_id song-variation))
                                    (set (map performance-ids (map :key (concat kept removed)))) approved-shared)
                     fields (into {} (for [[field] performance-fields :when (not (#{:song :variation} field))]

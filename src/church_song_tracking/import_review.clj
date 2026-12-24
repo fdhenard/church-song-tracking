@@ -195,7 +195,8 @@
                               :variation-id (get params (str "song-" i "-variation-id") "auto")
                               :variation-name (str/trim (get params (str "song-" i "-variation-name") ""))
                               :variation-key (musical-key/parse-key (get params (str "song-" i "-variation-key")))
-                              :variation-example-link (str/trim (get params (str "song-" i "-variation-example-link") ""))
+                              :variation-examples (variation/form-examples params (str "song-" i "-variation-example-link"))
+                              :variation-example-link (first (song-tags/values (get params (str "song-" i "-variation-example-link"))))
                               :variation-guitar (variation/parse-guitar (get params (str "song-" i "-variation-guitar")))
                               :tag-ids (vec (song-tags/values (get params (str "song-" i "-tag-ids"))))
                               :new-tags (str/trim (get params (str "song-" i "-new-tags") ""))
@@ -245,11 +246,10 @@
 
 (defn review-variation [ds song-id song]
   (let [name (str/trim (or (:variation-name song) ""))
-        link (str/trim (or (:variation-example-link song) ""))]
-    (when (and (str/blank? name) (or (seq link) (some? (:variation-key song)) (some? (:variation-guitar song))))
+        fields (variation/example-fields (or (:variation-examples song)
+                                            (when-let [url (not-empty (:variation-example-link song))] [[url "Default"]])))]
+    (when (and (str/blank? name) (or (:example_link fields) (some? (:variation-key song)) (some? (:variation-guitar song))))
       (throw (ex-info "Enter a name for the new variation." {})))
-    (when (and (seq link) (not (re-matches #"https?://[^\s]+" link)))
-      (throw (ex-info "Variation example link must be an http or https URL." {})))
     (if (str/blank? name)
       (selected-variation ds song-id (:variation-id song))
       (do
@@ -258,8 +258,8 @@
         (or (when song-id
               (first (filter #(= (variation/name-key name) (variation/name-key (:variation_name %)))
                              (sql/find-by-keys ds :song_variation {:song_id song-id} vimeo/opts))))
-            {:musical_key (musical-key/parse-key (:variation-key song)) :song_id song-id :variation_name name :example_link (when (seq link) link)
-             :prominent_electric_guitar (:variation-guitar song)})))))
+            (merge fields {:musical_key (musical-key/parse-key (:variation-key song)) :song_id song-id :variation_name name
+             :electric_guitar_importance (:variation-guitar song)}))))))
 
 (defn- optional [s] (when-not (str/blank? s) s))
 
@@ -310,7 +310,7 @@
               variation (or (:id chosen-variation)
                             (ensure! tx :song_variation (or chosen-variation
                               {:song_id song-id :variation_name "Default"
-                               :example_link nil :prominent_electric_guitar nil})))]
+                               :example_link nil :electric_guitar_importance nil})))]
           (sql/insert! tx :song_performance
             {:song_variation_id variation :church_service_id service-id :order_in_service (:order song)
              :time_in_service_vimeo (or (optional (:slide song)) (optional (:start song)))

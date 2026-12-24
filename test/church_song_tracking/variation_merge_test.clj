@@ -15,11 +15,11 @@
    (sql/query (db/get-datasource) ["alter table song_variation drop constraint song_variation_song_name_unique"])
    (let [ds (db/get-datasource)
          a (insert! :song {:name "Song" :artist "Author"}) b (insert! :song {:name "Song" :artist "Other author"})
-         v1 (insert! :song_variation {:song_id a :variation_name "Default" :example_link "https://example.org/first" :prominent_electric_guitar false})
-         v2 (insert! :song_variation {:song_id a :variation_name " default " :example_link "https://example.org/second" :prominent_electric_guitar true})
-         v3 (insert! :song_variation {:song_id a :variation_name "DEFAULT" :prominent_electric_guitar false})
-         unique (insert! :song_variation {:song_id a :variation_name "Acoustic" :prominent_electric_guitar false})
-         other (insert! :song_variation {:song_id b :variation_name "Default" :prominent_electric_guitar false})
+         v1 (insert! :song_variation {:song_id a :variation_name "Default" :example_link "https://example.org/first" :electric_guitar_importance 1})
+         v2 (insert! :song_variation {:song_id a :variation_name " default " :example_link "https://example.org/second" :electric_guitar_importance 10})
+         v3 (insert! :song_variation {:song_id a :variation_name "DEFAULT" :electric_guitar_importance 1})
+         unique (insert! :song_variation {:song_id a :variation_name "Acoustic" :electric_guitar_importance 1})
+         other (insert! :song_variation {:song_id b :variation_name "Default" :electric_guitar_importance 1})
          person (insert! :person {:name "Person"})
          service (insert! :church_service {:date (java.time.LocalDate/parse "2026-01-04") :title "Service" :preacher_id person :song_leader_id person :sermon_title "Sermon"})]
     (doseq [[index id] (map-indexed vector [v1 v2 v3 unique other])]
@@ -29,7 +29,7 @@
     (f ds {:a a :b b :v1 v1 :v2 v2 :v3 v3 :unique unique :other other})))))
 (defn params [ds {:keys [a v1 v2 v3]}]
  {"group" (str v1) "song" (str a) "candidate" (mapv str [v1 v2 v3]) "source" (mapv str [v1 v2 v3])
-  "retained" (str v1) "variation_name" "Default" "example_link" "" "guitar" "no"
+  "retained" (str v1) "variation_name" "Default" "example_link" "" "guitar" "1"
   "version" (merge/fingerprint (merge/snapshot ds a false)) "confirm" "yes"})
 
 (deftest combines-fields-and-preserves-all-performance-details
@@ -37,7 +37,7 @@
   (fn [ds {:keys [a v1 v2 v3 unique other] :as data}]
    (let [before (sql/query ds ["select * from song_performance order by id"] opts)
          input (assoc (params ds data) "source" (mapv str [v1 v2]) "variation_name" "Main arrangement"
-                      "example_link" "https://example.org/final" "guitar" "yes")
+                      "example_link" "https://example.org/final" "guitar" "10")
          planned (merge/plan ds input false)]
     (is (= 1 (count (merge/groups ds nil))))
     (is (= 200 (:status (admin/app {:request-method :get :uri "/variations/merge" :headers {}}))))
@@ -55,7 +55,7 @@
     (let [final (sql/get-by-id ds :song_variation v1 opts)]
      (is (= "Main arrangement" (:variation_name final)))
      (is (= "https://example.org/final" (:example_link final)))
-     (is (:prominent_electric_guitar final)))
+     (is (:electric_guitar_importance final)))
     (is (= v1 (merge/canonical-id ds v2)))
     (is (= (str "/variations/" v1) (get-in (admin/edit-page {:path-params {:entity "variations" :id (str v2)}}) [:headers "Location"])))
     (let [after (sql/query ds ["select * from song_performance order by id"] opts)]

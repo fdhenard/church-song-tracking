@@ -660,7 +660,7 @@ async function enableSongHistoryStatus() {
       }
       const row = variationRows.find(row => row.variationId === variationChoice.value);
       variationDetails.textContent = row
-        ? `Example link: ${row.example || 'none'} · key: ${row.musicalKey || '—'} · prominent electric guitar: ${row.guitar === 'true' ? 'Yes' : row.guitar === 'false' ? 'No' : 'Review'}. These settings will be preserved.`
+        ? `Example links: ${row.example || 'none'} · key: ${row.musicalKey || '—'} · electric guitar importance: ${row.guitar === 'review' ? 'Review' : row.guitar}. These settings will be preserved.`
         : 'Default will be reused or created for the selected song. Choose an existing song above to select one of its variations.';
     };
     const updateVariations = songs => {
@@ -1135,4 +1135,20 @@ document.querySelectorAll('[data-unused-select-all]').forEach(all => {
     all.checked = rows.length > 0 && rows.every(input => input.checked);
     all.indeterminate = rows.some(input => input.checked) && !all.checked;
   }));
+});
+
+document.addEventListener('click', event => {
+  const button = event.target.closest('[data-add-example], [data-remove-example]');
+  if (!button) return;
+  const group = button.closest('[data-examples]');
+  const rows = group.querySelectorAll('[data-example-row]');
+  const adding = button.hasAttribute('data-add-example');
+  const row = adding ? rows[0].cloneNode(true) : button.closest('[data-example-row]');
+  if (!adding && rows.length > 1) {
+    row.remove();
+    return;
+  }
+  row.querySelectorAll('input').forEach(input => { input.value = ''; });
+  if (adding) button.before(row);
+  row.querySelector('input').focus();
 });

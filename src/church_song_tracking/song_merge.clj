@@ -57,15 +57,15 @@
      :tags (into {} (for [song songs] [(:id song) (song-tags/for-song ds (:id song))]))}))
 (defn fingerprint [data]
   (let [stable [(mapv #(mapv % [:id :name :artist :time_added]) (:songs data))
-                (mapv #(mapv % [:id :song_id :variation_name :example_link :prominent_electric_guitar :musical_key :time_added]) (:variations data))
+                (mapv #(mapv % [:id :song_id :variation_name :example_link :example_description :additional_examples :electric_guitar_importance :musical_key :time_added]) (:variations data))
                 (mapv #(mapv % [:id :song_variation_id :church_service_id]) (:performances data)) (:tags data)]]
     (apply str (map #(format "%02x" (bit-and 255 %))
                    (.digest (MessageDigest/getInstance "SHA-256") (.getBytes (pr-str stable) "UTF-8"))))))
 (defn version [ds songs] (fingerprint (snapshot ds (map :id songs) false)))
-(def variation-fields [:variation_name :example_link :prominent_electric_guitar :musical_key])
+(def variation-fields [:variation_name :example_link :example_description :additional_examples :electric_guitar_importance :musical_key])
 (defn variation-plan [variations retained-id]
   (reduce (fn [{:keys [known] :as result} variation]
-            (let [key [(variation/name-key (:variation_name variation)) (:example_link variation) (:prominent_electric_guitar variation) (:musical_key variation)]]
+            (let [key [(variation/name-key (:variation_name variation)) (variation/examples variation) (:electric_guitar_importance variation) (:musical_key variation)]]
               (if-let [existing (get known key)]
                 (update result :redirects assoc (:id variation) existing)
                 (-> result (assoc-in [:known key] (:id variation)) (update :kept conj (:id variation))))))

@@ -16,9 +16,9 @@
        leader (insert! :person {:name "Leader"})
        service (insert! :church_service {:date (java.time.LocalDate/parse "2026-01-04") :title "Worship"
                                         :preacher_id leader :song_leader_id leader :sermon_title "Sermon"})
-       v1 (insert! :song_variation {:song_id a :variation_name "Default" :prominent_electric_guitar false})
-       v2 (insert! :song_variation {:song_id b :variation_name "Default" :prominent_electric_guitar false})
-       v3 (insert! :song_variation {:song_id b :variation_name "Acoustic" :example_link "https://example.org/arrangement" :prominent_electric_guitar true})
+       v1 (insert! :song_variation {:song_id a :variation_name "Default" :electric_guitar_importance 1})
+       v2 (insert! :song_variation {:song_id b :variation_name "Default" :electric_guitar_importance 1})
+       v3 (insert! :song_variation {:song_id b :variation_name "Acoustic" :example_link "https://example.org/arrangement" :electric_guitar_importance 10})
        p1 (insert! :song_performance {:song_variation_id v1 :church_service_id service :order_in_service 1 :time_in_service_vimeo "01:00" :title_image_path "/permanent/example.jpg" :source_data "original OCR evidence"})
        p2 (insert! :song_performance {:song_variation_id v2 :church_service_id service :order_in_service 2 :time_in_service_vimeo "04:00"})
        p3 (insert! :song_performance {:song_variation_id v3 :church_service_id service :order_in_service 3 :song_start_time_vimeo "07:00"})]

@@ -12,9 +12,9 @@
    (with-open [ds (jdbc/get-connection (db/get-datasource))]
     (let [insert (fn [table data] (:id (sql/insert! ds table data vimeo/opts)))
           a (insert :song {:name "Song A" :artist "Writer A"}) b (insert :song {:name "Song B" :artist "Writer B"})
-          default (insert :song_variation {:song_id a :variation_name "Default" :prominent_electric_guitar false})
-          acoustic (insert :song_variation {:song_id a :variation_name "Acoustic" :example_link "https://example.org/example" :prominent_electric_guitar true})
-          other (insert :song_variation {:song_id b :variation_name "Default" :prominent_electric_guitar false})
+          default (insert :song_variation {:song_id a :variation_name "Default" :electric_guitar_importance 1})
+          acoustic (insert :song_variation {:song_id a :variation_name "Acoustic" :example_link "https://example.org/example" :electric_guitar_importance 10})
+          other (insert :song_variation {:song_id b :variation_name "Default" :electric_guitar_importance 1})
           before (sql/get-by-id ds :song_variation acoustic vimeo/opts)
           _ (vimeo/select! {"links" "https://vimeo.com/123\nhttps://vimeo.com/456\nhttps://vimeo.com/789\nhttps://vimeo.com/1011\nhttps://vimeo.com/1012\nhttps://vimeo.com/1013"})
           [explicit-id auto-id new-id wrong-id missing-id wrong-new-id] (map :id (vimeo/queue))
@@ -35,7 +35,7 @@
         (is (str/includes? html "review-variation-library"))
         (is (= acoustic (:variation-id pending)))
         (is (= "Acoustic" (:variation pending)))
-        (is (= true (:variation-guitar pending))))
+        (is (= 10 (:variation-guitar pending))))
       (review/save-draft! explicit-id 1 parsed)
       (is (= (str acoustic) (get-in (review/draft (review/selection explicit-id)) [:songs 0 :variation-id])))
       (let [service (review/approve! explicit-id 2)]
@@ -65,16 +65,16 @@
       (let [ds (db/get-datasource)
             song-id (:id (sql/insert! ds :song {:name "Song" :artist "Writer"} vimeo/opts))
             existing (:id (sql/insert! ds :song_variation {:song_id song-id :variation_name "Acoustic"
-                           :example_link "https://example.org" :prominent_electric_guitar true} vimeo/opts))
+                           :example_link "https://example.org" :electric_guitar_importance 10} vimeo/opts))
             params {"song-count" "1" "song-0-title" "Song" "song-0-author" "Writer"
                     "song-0-slide" "1:00" "song-0-choice" (str song-id)
                     "song-0-variation-id" (str existing) "song-0-variation-name" "  Piano  "
-                    "song-0-variation-example-link" "https://example.org/piano" "song-0-variation-guitar" "true" "song-0-variation-key" "Eb"}
+                    "song-0-variation-example-link" "https://example.org/piano" "song-0-variation-guitar" "10" "song-0-variation-key" "Eb"}
             parsed (merge (review/parse-form params) base)]
         (is (= "Piano" (get-in parsed [:songs 0 :variation-name])))
         (is (= "D#" (get-in parsed [:songs 0 :variation-key])))
         (is (= "https://example.org/piano" (get-in parsed [:songs 0 :variation-example-link])))
-        (is (true? (get-in parsed [:songs 0 :variation-guitar])))
+        (is (= 10 (get-in parsed [:songs 0 :variation-guitar])))
         (is (thrown? clojure.lang.ExceptionInfo (review/review-variation ds song-id {:variation-example-link "https://example.org"})))
         (is (thrown? clojure.lang.ExceptionInfo (review/review-variation ds song-id {:variation-name "Test" :variation-example-link "javascript:alert(1)"})))
         (vimeo/select! {"links" "https://vimeo.com/901
@@ -95,8 +95,8 @@ https://vimeo.com/903"})
                   v (first (sql/query ds ["select v.* from song_variation v join song_performance p on p.song_variation_id=v.id where p.church_service_id=?" service] vimeo/opts))]
               (is (= (if (= i 1) "Acoustic" "Piano") (:variation_name v)))
               (if (= i 1)
-                (do (is (nil? (:musical_key v))) (is (= existing (:id v))) (is (:prominent_electric_guitar v))
+                (do (is (nil? (:musical_key v))) (is (= existing (:id v))) (is (:electric_guitar_importance v))
                     (is (= "https://example.org" (:example_link v))))
-                (do (is (= "D#" (:musical_key v))) (is (true? (:prominent_electric_guitar v))) (is (= "https://example.org/piano" (:example_link v)))))
+                (do (is (= "D#" (:musical_key v))) (is (= 10 (:electric_guitar_importance v))) (is (= "https://example.org/piano" (:example_link v)))))
               (when (= i 2) (is (not= song-id (:song_id v)))))))))))
 (let [result (run-tests)] (when (pos? (+ (:fail result) (:error result))) (System/exit 1)))

@@ -31,7 +31,7 @@
      :performances (sql/query ds [(str "select id, song_variation_id, church_service_id from song_performance where song_variation_id in (select id from song_variation where song_id=?) order by id" suffix) song-id] opts)}))
 (defn fingerprint [data]
   (let [stable [(mapv (:song data) [:id :name :artist :time_added])
-                (mapv #(mapv % [:id :song_id :variation_name :example_link :prominent_electric_guitar :musical_key :time_added]) (:variations data))
+                (mapv #(mapv % [:id :song_id :variation_name :example_link :example_description :additional_examples :electric_guitar_importance :musical_key :time_added]) (:variations data))
                 (mapv #(mapv % [:id :song_variation_id :church_service_id]) (:performances data))]]
     (apply str (map #(format "%02x" (bit-and 255 %))
                    (.digest (MessageDigest/getInstance "SHA-256") (.getBytes (pr-str stable) "UTF-8"))))))
@@ -42,7 +42,7 @@
         data (snapshot ds song-id lock?)
         candidates (filterv #((set candidate-ids) (:id %)) (:variations data))
         selected (filterv #((set ids) (:id %)) candidates)
-        name (str/trim (get params "variation_name" "")) link (str/trim (get params "example_link" ""))
+        name (str/trim (get params "variation_name" ""))
         guitar (get params "guitar")]
     (when-not (and (:song data) (= (count candidate-ids) (count candidates)) (= (count ids) (count selected))
                    (every? (set candidate-ids) ids) (contains? (set ids) target))
@@ -54,12 +54,11 @@
     (when (or (str/blank? (variation/name-key name)) (> (count name) 2000))
       (throw (ex-info "Enter the final variation name (up to 2000 characters)." {})))
     (variation/parse-guitar guitar)
-    (when (and (seq link) (not (re-matches #"https?://[^\s]+" link)))
-      (throw (ex-info "The example link must be an HTTP or HTTPS URL, or blank." {})))
     (when (some #(and (not ((set ids) (:id %))) (= (variation/name-key name) (variation/name-key (:variation_name %)))) (:variations data))
       (throw (ex-info "Another variation of this song would still have that name. Include all duplicate-name records or choose a different final name." {})))
     {:song (:song data) :variations selected :ids ids :target target
-     :final {:musical_key (musical-key/parse-key (get params "musical_key")) :song_id song-id :variation_name name :example_link (not-empty link) :prominent_electric_guitar (variation/parse-guitar guitar)}
+     :final (merge (variation/example-fields (variation/form-examples params "example_link"))
+                   {:musical_key (musical-key/parse-key (get params "musical_key")) :song_id song-id :variation_name name :electric_guitar_importance (variation/parse-guitar guitar)})
      :performances (filterv #((set ids) (:song_variation_id %)) (:performances data))}))
 (defn redirect! [tx old-id new-id {:keys [variation-event song-event]}]
   (practice/carry-history! tx old-id new-id)
