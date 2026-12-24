@@ -29,12 +29,12 @@
         (is (str/includes? (:body (admin/review-page {:path-params {:id (str id)}})) "Author credit needs manual review."))
         (is (= 403 (:status (admin/app {:request-method :post :uri (str "/imports/" id) :headers {}}))))
         (let [body (:body (admin/review-page {:path-params {:id (str id)}}))]
-          (is (< (.indexOf body "Service details") (.indexOf body "I Played") (.indexOf body "Sermon details")))
-          (is (re-find #"<select [^>]*name=.i-played.><option [^>]*selected[^>]*>Review" body)))
+          (is (< (.indexOf body "Service details") (.indexOf body "Electric guitarist") (.indexOf body "Sermon details")))
+          (is (re-find #"<select [^>]*name=.electric-guitarist.><option [^>]*selected[^>]*>Review" body)))
         (review/stage! id 0 sample)
         (is (zero? (count-table "church_service")))
-        (review/save-draft! id 1 (assoc sample :title "Corrected title" :i-played (:i-played (review/parse-form {"i-played" "false"}))))
-        (is (= "false" (:i-played (review/draft (review/selection id)))))
+        (review/save-draft! id 1 (assoc sample :title "Corrected title" :electric-guitarist (:electric-guitarist (review/parse-form {"electric-guitarist" "Paul Jones"}))))
+        (is (= "Paul Jones" (:electric-guitarist (review/draft (review/selection id)))))
         (is (= "Corrected title" (:title (review/draft (review/selection id)))))
         (is (str/includes? (:body (admin/review-page {:path-params {:id (str id)}})) "Corrected title"))
         (is (thrown? clojure.lang.ExceptionInfo (review/approve! id 1)))
@@ -46,8 +46,17 @@
           (is (= 1 (count-table "song_performance")))
           (is (= "Romans 10:13-17" (:sermon_scripture (sql/get-by-id (db/get-datasource) :church_service service-id vimeo/opts))))
           (let [service (sql/get-by-id (db/get-datasource) :church_service service-id vimeo/opts)]
-            (is (false? (:i_played service)))
+            (is (= "Paul Jones" (:electric_guitarist service)))
             (is (= "Christmas" (:name (sql/get-by-id (db/get-datasource) :holiday (:holiday_id service) vimeo/opts)))))
+          (let [req {:path-params {:entity "services" :id (str service-id)} :params {}}
+                service (admin/record (db/get-datasource) "services" service-id)
+                fields (into {} (for [[k] (get-in admin/entities ["services" :fields])]
+                                  [(name k) (str (get service k))]))
+                selected #(second (re-find #"<select [^>]*name=.electric_guitarist.>[^<]*(?:<option [^>]*>[^<]*</option>)*?<option [^>]*selected[^>]*>([^<]+)"
+                                           (:body (admin/edit-page req))))]
+            (is (= "Paul Jones" (selected)))
+            (is (= 303 (:status (admin/save! (assoc req :params (assoc fields "electric_guitarist" "None" "occasion" "Christmas"))))))
+            (is (= "None" (selected))))
           (is (= 1 (:order_in_service (first (sql/query (db/get-datasource) ["select order_in_service from song_performance"] vimeo/opts)))))
           (is (= 1 (count-table "song")))
           (is (nil? (:imported_service_id (review/selection other))))

@@ -1,5 +1,6 @@
 (ns church-song-tracking.admin
-  (:require [church-song-tracking.musical-key :as musical-key]
+  (:require [church-song-tracking.guitarist :as guitarist]
+            [church-song-tracking.musical-key :as musical-key]
             [church-song-tracking.db :as db]
             [church-song-tracking.song-tags :as song-tags]
             [church-song-tracking.library-cleanup :as library-cleanup]
@@ -41,7 +42,7 @@
 (def entities
   {"services" {:table :church_service :label "Services" :singular "Service"
                :fields [[:date "Date" :date true] [:title "Service title" :text true]
-                        [:i_played "I played" :nullable-boolean]
+                        [:electric_guitarist "Electric guitarist" :electric-guitarist]
                         [:preacher_id "Preacher" "people" true] [:song_leader_id "Song leader" "people" true]
                         [:sermon_title "Sermon title" :text true] [:sermon_scripture "Sermon scripture" :text] [:sermon_series_id "Sermon series" "series"]
                         [:sermon_topic "Sermon topic" :text] [:holiday_id "Occasion" "holidays"]
@@ -459,7 +460,6 @@
 (defn service-merge-value [ds row field]
   (let [value (get row field) entity (case field :preacher_id "people" :song_leader_id "people" :sermon_series_id "series" :holiday_id "holidays" nil)]
     (cond
-      (= field :i_played) (variation/guitar-label value)
       (or (nil? value) (and (string? value) (str/blank? value))) "—"
       (= field :sermon_title_image_path) "Title slide available"
       (and entity (not= "incoming" (:key row))) (or (:name (record ds entity value)) "—")
@@ -691,13 +691,16 @@
       (catch clojure.lang.ExceptionInfo e (assoc (record-merge-page req (.getMessage e)) :status 422))
       (catch java.sql.SQLException _ (assoc (record-merge-page req "The records changed or could not be merged. Nothing was saved; preview again.") :status 422)))))
 
-(defn table-view [conn entity records columns]
-  [:div.table-wrap [:table [:thead [:tr (for [[_ label] columns] [:th label]) [:th ""]]]
+(defn table-view
+  ([conn entity records columns] (table-view conn entity records columns nil))
+  ([conn entity records columns leading-action]
+  [:div.table-wrap [:table [:thead [:tr (when leading-action [:th "Action"]) (for [[_ label] columns] [:th label]) (when-not leading-action [:th ""])]]
                     [:tbody (if (seq records)
                               (for [row records]
-                                [:tr (for [[key :as field] columns] [:td (if (and (= entity "services") (= key :is_merged)) (if (:is_merged row) (recording-sources-panel conn :service (:id row)) "—") (if (= key :song-tags) (str/join ", " (map :name (song-tags/for-song conn (:id row)))) (display-value conn field (get row key))))])
-                                 [:td [:a.row-link {:href (url entity (:id row))} "Open →"]]])
-                              (list [:tr [:td {:colspan (inc (count columns)) :class "empty"} "No records yet."]]))]]])
+                                [:tr (when leading-action [:td (leading-action row)])
+                                 (for [[key :as field] columns] [:td (if (and (= entity "services") (= key :is_merged)) (if (:is_merged row) (recording-sources-panel conn :service (:id row)) "—") (if (= key :song-tags) (str/join ", " (map :name (song-tags/for-song conn (:id row)))) (display-value conn field (get row key))))])
+                                 (when-not leading-action [:td [:a.row-link {:href (url entity (:id row))} "Open →"]])])
+                              (list [:tr [:td {:colspan (inc (count columns)) :class "empty"} "No records yet."]]))]]]))
 
 (defn unused-library-page
   ([req] (unused-library-page req nil))
@@ -1143,7 +1146,7 @@
                                       :id)))
               records (if (= entity "services") (reverse records) records)
               columns (cond
-                        (= entity "services") [[:date "Date" :date] [:vimeo_video_title "Livestream name" :text] [:is_merged "Recording sources" :boolean] [:sermon_title "Sermon" :text] [:preacher_id "Preacher" "people"] [:song_leader_id "Song leader" "people"] [:i_played "I played" :nullable-boolean]]
+                        (= entity "services") [[:date "Date" :date] [:vimeo_video_title "Livestream name" :text] [:is_merged "Recording sources" :boolean] [:sermon_title "Sermon" :text] [:preacher_id "Preacher" "people"] [:song_leader_id "Song leader" "people"] [:electric_guitarist "Electric guitarist" :electric-guitarist]]
                         (= entity "songs") (conj (vec (:fields config)) [:song-tags "Tags" :text])
                         (#{"performances" "variations"} entity) (take 5 (:fields config))
                         :else (take 4 (:fields config)))]
@@ -1177,6 +1180,7 @@
        (string? type) [:select attrs [:option {:value ""} "Select…"]
                       (for [[id text] (choices conn type)] [:option {:value id :selected (= (str value) (str id))} text])]
        (= type :musical-key) [:select attrs (musical-key/options value)]
+       (= type :electric-guitarist) [:select attrs (guitarist/options value)]
        (= type :nullable-boolean) [:select attrs (variation/guitar-options value)]
        (= type :boolean) [:input (assoc attrs :type "checkbox" :value "true" :checked (or (= value true) (= value "true")))]
        :else [:input (merge attrs {:type (name type) :value (str value)} (when (= type :number) {:min 1 :step 1}))])]))
@@ -1198,35 +1202,38 @@
 (defn related-panel [conn entity row]
   (let [id (:id row)]
     (case entity
-      "services" [:section [:div.heading [:h2 "Songs in this service"]
-                            [:a.button.secondary {:href (str "/performances/new?church_service_id=" id)} "+ Add song"]]
+      "services" [:section#service-songs [:div.heading [:h2 "Songs in this service"]
+                            [:a.button.secondary {:href (str "/performances/new?church_service_id=" id "&from-service=1")} "+ Add song"]]
                   (table-view conn "performances"
                     (sort-by :order_in_service (filter #(= id (:church_service_id %)) (rows conn "performances")))
                     [[:order_in_service "Order" :number] [:song_variation_id "Song variation" "variations"]
                      [:musical_key "Key" :musical-key]
                      [:time_in_service_youtube "YouTube time" :text] [:time_in_service_vimeo (if (:is_merged row) "Combined video time" "Vimeo time") :text]
-                            [:song_start_time_vimeo "Song start · Vimeo (optional)" :text]])]
+                            [:song_start_time_vimeo "Song start · Vimeo (optional)" :text]]
+                    (fn [performance]
+                      [:a.row-link {:href (str "/performances/" (:id performance) "?from-service=1")}
+                       "Edit song"]))]
       "songs" [:section [:p [:a.button.secondary {:href (str "/variations/merge?song=" id)} "Merge duplicate variations for this song"]]
                [:div.heading [:h2 "Variations"] [:a.button.secondary {:href (str "/variations/new?song_id=" id)} "+ Add variation"]]
                (table-view conn "variations" (filter #(= id (:song_id %)) (rows conn "variations")) (:fields (entities "variations")))
                [:h2 "Performance history"]
                (table-view conn "performances"
-                 (sql/query conn ["select p.*, v.variation_name, leader.name as leader_name from song_performance p
+                 (sql/query conn ["select p.*, v.variation_name, s.electric_guitarist, leader.name as leader_name from song_performance p
                                   join song_variation v on v.id = p.song_variation_id
                                   join church_service s on s.id = p.church_service_id
                                   join person leader on leader.id = s.song_leader_id
                                   where v.song_id = ?
                                   order by p.id" id] opts)
-                 [[:church_service_id "Service" "services"] [:leader_name "Worship leader" :text]
+                 [[:church_service_id "Service" "services"] [:leader_name "Worship leader" :text] [:electric_guitarist "Electric guitarist" :electric-guitarist]
                   [:order_in_service "Order" :number] [:variation_name "Variation" :text]])]
       "variations" [:section [:h2 "Performance history"]
                     (table-view conn "performances"
-                      (sql/query conn ["select p.*, leader.name as leader_name from song_performance p
+                      (sql/query conn ["select p.*, s.electric_guitarist, leader.name as leader_name from song_performance p
                                        join church_service s on s.id = p.church_service_id
                                        join person leader on leader.id = s.song_leader_id
                                        where p.song_variation_id = ?
                                        order by s.date desc, s.id desc, p.order_in_service, p.id" id] opts)
-                      [[:church_service_id "Service" :service-link] [:leader_name "Worship leader" :text]
+                      [[:church_service_id "Service" :service-link] [:leader_name "Worship leader" :text] [:electric_guitarist "Electric guitarist" :electric-guitarist]
                        [:order_in_service "Order" :number] [:musical_key "Key" :musical-key]
                        [:time_in_service_vimeo "Vimeo time" :text]
                        [:time_in_service_youtube "YouTube time" :text]])]
@@ -1275,6 +1282,13 @@
                "Open example"]]))
       (catch java.net.URISyntaxException _ nil))))
 
+(defn- from-service? [req]
+  (and (= "performances" (get-in req [:path-params :entity]))
+       (= "1" (get-in req [:params "from-service"]))))
+
+(defn- service-songs-url [id]
+  (str (url "services" id) "#service-songs"))
+
 (defn edit-page
   ([req] (edit-page req nil nil))
   ([req error submitted]
@@ -1282,6 +1296,10 @@
      (if-not config (assoc (page nil "Not found" [:h1 "Page not found"]) :status 404)
        (with-open [conn (jdbc/get-connection (db/get-datasource))]
          (let [new? (= id "new") row (if new? {} (record conn entity (parse-long id)))
+               service-id (when (from-service? req)
+                            (or (:church_service_id row)
+                                (some-> (get-in req [:params "church_service_id"]) parse-long)))
+               back-url (if service-id (service-songs-url service-id) (url entity nil))
                values (or submitted (if new? (into {} (for [[k] (:fields config)] [k (get-in req [:params (name k)])])) row))]
            (if (nil? row)
              (if-let [canonical (case entity "people" (record-merge/canonical-id conn entity (parse-long id))
@@ -1293,7 +1311,7 @@
                (redirect (str "/" entity "/" canonical))
                (assoc (page entity "Not found" [:h1 "Record not found"]) :status 404))
              (page entity (str (if new? "Add " "Edit ") (:singular config))
-               [:a.back {:href (url entity nil)} (str "← " (:label config))]
+               [:a.back {:href back-url} (if service-id "← Songs in this service" (str "← " (:label config)))]
                [:div.heading [:div [:h1 (if new? (str "Add " (str/lower-case (:singular config))) (label-for entity row))]
                               [:p.muted (if new? "Add a record to your library." "Edit details and save your changes.")]]]
                (when (and (= entity "performances") (not new?))
@@ -1318,12 +1336,14 @@
                (when (= entity "variations")
                  [:p.muted "Variation names must be unique within a song, ignoring letter case and extra spaces. This rule is enforced by H2 as well as the application."])
                [:form.card {:method "post" :action (url entity id)} (token)
+                (when service-id
+                  [:input {:type "hidden" :name "from-service" :value "1"}])
                 [:div.fields (for [[key :as field] (:fields config)]
                                (if (= key :holiday_id)
                                  (occasion-field conn values)
                                  (field-view conn values field)))]
                 (when (= entity "songs") (song-tag-fields conn (when-not new? (parse-long id)) submitted))
-                [:div.actions [:button "Save changes"] [:a.button.secondary {:href (url entity nil)} "Cancel"]]]
+                [:div.actions [:button "Save changes"] [:a.button.secondary {:href back-url} "Cancel"]]]
                (when (and (= entity "services") (:vimeo_video_title row))
                  [:p.muted (str "Original Vimeo video title: " (:vimeo_video_title row))])
                (when (and (= entity "services") (not new?))
@@ -1344,6 +1364,7 @@
              (do (when (and required (str/blank? value)) (throw (ex-info (str label " is required.") {})))
                  [key (cond
                         (= type :musical-key) (musical-key/parse-key value)
+                        (= type :electric-guitarist) (guitarist/parse value)
                         (= type :nullable-boolean) (variation/parse-guitar value)
                         (= type :boolean) (= value "true")
                         (str/blank? value) (if (and (= entity "songs") (= key :artist)) "" nil)
@@ -1390,7 +1411,7 @@
                            (when (and (= entity "songs") (= "yes" (get-in req [:params "tags-present"])))
                              (song-tags/save-assignments! tx saved (:params req)))
                            saved))]
-          (redirect (url entity saved-id)))
+          (redirect (if (from-service? req) (service-songs-url (:church_service_id data)) (url entity saved-id))))
         (catch clojure.lang.ExceptionInfo e
           (assoc (edit-page req (.getMessage e) (into {} (map (fn [[k v]] [(keyword k) v]) (:params req)))) :status 422))
         (catch java.sql.SQLException e
@@ -1564,7 +1585,9 @@
         [:p.muted "Up to three videos download at once. Finished downloads can continue through local OCR and review while the others download."]
         [:section {:data-queue-group "ready"}
          [:div.heading [:h2 (str "Ready for your next action · " (count ready))]
-          [:a.button.secondary {:href "/imports?browse=1"} "Refresh Vimeo uploads"]]
+          (if (:refreshing? catalog-status)
+            [:span.button.secondary.vimeo-refreshing {:role "status"} "Refreshing Vimeo uploads…"]
+            [:a.button.secondary {:href "/imports?browse=1"} "Refresh Vimeo uploads"])]
          [:p.muted (str total " available services · page " page-number " of " page-count ". Selected services needing action are also shown on every page.")]
          (when (:refreshing? catalog-status)
            [:p.notice {:id "catalog-refreshing"} "Refreshing the Vimeo archive in the background. The previous catalog remains available. " [:a {:href "/imports"} "Check for updated results"]])
@@ -1751,7 +1774,7 @@
                (when (:analysis-notes data) [:p.notice (:analysis-notes data)])
                (when (or (:extracted_data selection) (:range_needs_ocr selection))
                  [:section.card [:h2 "Start over with a different OCR range"]
-                  [:p "Discard the range, extracted slides, and song / sermon review fields. Service date, title, I Played, leader, and preacher are kept. The downloaded video and reusable OCR cache are kept."]
+                  [:p "Discard the range, extracted slides, and song / sermon review fields. Service date, title, Electric guitarist, leader, and preacher are kept. The downloaded video and reusable OCR cache are kept."]
                   [:form {:method "post" :action (str "/imports/" id)} (token)
                    [:input {:type "hidden" :name "revision" :value (:revision selection)}]
                    [:button.secondary {:name "action" :value "discard-ocr"} "Discard OCR and choose range again"]]])

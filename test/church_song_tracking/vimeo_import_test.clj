@@ -23,6 +23,15 @@
                   config/get-video-cache-dir #(str dir "/video-cache")
                   vimeo/discover (constantly [])]
       (db/migrate! nil)
+      (with-redefs [vimeo/discovery-status (constantly {:refreshing? true})]
+        (let [body (:body (admin/imports-page {:params {"browse" "1"}}))]
+          (is (str/includes? body "vimeo-refreshing"))
+          (is (str/includes? body "Refreshing Vimeo uploads…"))
+          (is (not (str/includes? body "Refresh Vimeo uploads")))))
+      (with-redefs [vimeo/discovery-status (constantly {:refreshing? false})]
+        (let [body (:body (admin/imports-page {:headers {"x-import-progress" "true"}}))]
+          (is (str/includes? body "Refresh Vimeo uploads"))
+          (is (not (str/includes? body "vimeo-refreshing")))))
       (with-redefs [vimeo/discover #(throw (Exception. "offline"))]
         (is (= 200 (:status (admin/app {:request-method :get :uri "/imports" :headers {}}))))
         (is (str/includes? (:body (admin/imports-page {:params {"browse" "1"}})) "could not be loaded")))
@@ -148,6 +157,7 @@
       (is (str/includes? (:body (admin/imports-page {:params {}})) "Duplicate title:")))))
 
 (deftest videos-sort-by-service-date-before-upload-id
+  (is (= "2026-12-20" (first (vimeo/video-sort-key {:title "12-20-26 Livestream"}))))
   (let [newer {:url "https://vimeo.com/100" :title "Livestream 06-07-26"}
         older-new-upload {:url "https://vimeo.com/999" :title "East White Oak Bible Church Live Stream 05-31-26"}
         date-only {:url "https://vimeo.com/50" :title "06-01-26"}

@@ -1,6 +1,7 @@
 (ns church-song-tracking.service-merge
   "Explicit reconciliation of library services and a saved import draft."
-  (:require [church-song-tracking.musical-key :as musical-key]
+  (:require [church-song-tracking.guitarist :as guitarist]
+            [church-song-tracking.musical-key :as musical-key]
             [church-song-tracking.db :as db]
             [church-song-tracking.import-review :as review]
             [church-song-tracking.practice :as practice]
@@ -18,7 +19,7 @@
 (def fields
   [[:date "Service date"] [:title "Service title"] [:preacher_id "Preacher"]
    [:song_leader_id "Song leader"] [:sermon_title "Sermon title"] [:sermon_scripture "Sermon scripture"] [:sermon_series_id "Sermon series"]
-   [:sermon_topic "Sermon topic"] [:holiday_id "Occasion"] [:i_played "I played"] [:interest_for_next_mens_retreat "Consider for men's retreat"]
+   [:sermon_topic "Sermon topic"] [:holiday_id "Occasion"] [:electric_guitarist "Electric guitarist"] [:interest_for_next_mens_retreat "Consider for men's retreat"]
    [:link_vimeo "Primary Vimeo link"] [:vimeo_video_title "Primary Vimeo video title"] [:link_youtube "YouTube link"]
    [:sermon_title_slide_time_vimeo "Sermon slide time · Vimeo"]
    [:sermon_title_slide_time_youtube "Sermon slide time · YouTube"]
@@ -73,7 +74,7 @@
        :vimeo_video_title (metadata/original-title selection)
        :sermon_title_slide_time_vimeo (:sermon-time d)
        :sermon_title_image_path (when (:sermon-evidence-index d) (str "/imports/" (:id selection) "/frame/" (:sermon-evidence-index d)))
-       :i_played (variation/parse-guitar (:i-played d))
+       :electric_guitarist (guitarist/parse (:electric-guitarist d))
        :interest_for_next_mens_retreat false})))
 (defn candidates [data]
   (cond-> (mapv #(assoc % :key (str (:id %))) (:services data)) (:selection data) (conj (incoming data))))

@@ -20,6 +20,7 @@
             sorted (sort-by (juxt (comp service-dates :church_service_id) :church_service_id
                                   (comp - :order_in_service) (comp - :id))
                             #(compare %2 %1) history)
+            _ (sql/update! ds :church_service {:electric_guitarist "Frank Henard (me)"} {:id (:church_service_id (first sorted))})
             body (:body (admin/app {:request-method :get :uri (str "/variations/" variation-id)}))
             performance-body (:body (admin/app {:request-method :get :uri (str "/performances/" (:id (first sorted)))}))
             song-id (:song_id (admin/record ds "variations" variation-id))
@@ -31,7 +32,8 @@
         (is (.contains body (str "href=\"/services/" (:church_service_id (first sorted)) "\"")))
         (is (str/includes? performance-body (str "href=\"/variations/" variation-id "\"")))
         (doseq [history-page [body song-body]]
-          (is (str/includes? history-page "<th>Worship leader</th>"))
+          (is (str/includes? history-page "<th>Worship leader</th><th>Electric guitarist</th>"))
+          (is (str/includes? history-page (str "<td>" leader-name "</td><td>Frank Henard (me)</td>")))
           (is (str/includes? history-page (str "<td>" leader-name "</td>"))))
         (doseq [[link expected-href] [["https://example.org/watch?v=123&t=30" "https://example.org/watch?v=123&amp;t=30"]
                                       ["https:///watch" nil] ["javascript:alert(1)" nil] [nil nil]]]
@@ -116,10 +118,10 @@
             save (fn [name params]
                    (admin/save! (request "services" service-id (assoc params "occasion" name))))
             occasion-id #(:holiday_id (admin/record ds "services" service-id))]
-        (is (nil? (:i_played service)))
-        (doseq [[choice expected] [["true" true] ["false" false] ["review" nil]]]
-          (is (= 303 (:status (save "" (assoc fields "i_played" choice)))))
-          (is (= expected (:i_played (admin/record ds "services" service-id)))))
+        (is (= "Review" (:electric_guitarist service)))
+        (doseq [choice ["Andrew Thompson" "Frank Henard (me)" "Jacob Stanfield" "Paul Jones" "None" "Review"]]
+          (is (= 303 (:status (save "" (assoc fields "electric_guitarist" choice)))))
+          (is (= choice (:electric_guitarist (admin/record ds "services" service-id)))))
         (is (= 422 (:status (save "Church Picnic" (assoc fields "preacher_id" "999999")))))
         (is (empty? (sql/find-by-keys ds :holiday {:name "Church Picnic"} admin/opts)))
         (is (= 303 (:status (save " Church Picnic " fields))))
@@ -134,6 +136,20 @@
         (is (nil? (occasion-id))))
         (is (= 422 (:status (admin/save! (request "performances" "new"
                                           {"church_service_id" (str (:id service)) "song_variation_id" "1" "order_in_service" "1"}))))))
+      (let [ds (db/get-datasource)
+            perf (first (admin/rows ds "performances"))
+            service (:church_service_id perf)
+            target (str "/services/" service "#service-songs")
+            replacement (first (remove #{(:song_variation_id perf)} (map :id (admin/rows ds "variations"))))
+            edit (request "performances" (:id perf) {"from-service" "1"})
+            fields (into {} (for [[k] (get-in admin/entities ["performances" :fields])]
+                              [(name k) (str (get perf k))]))]
+        (is (str/includes? (:body (admin/edit-page (request "services" service {})))
+                           (str "/performances/" (:id perf) "?from-service=1")))
+        (is (str/includes? (:body (admin/edit-page edit)) target))
+        (is (= target (get-in (admin/save! (update edit :params merge fields {"song_variation_id" (str replacement)}))
+                              [:headers "Location"])))
+        (is (= (assoc perf :song_variation_id replacement) (admin/record ds "performances" (:id perf)))))
       (is (= 404 (:status (admin/edit-page (request "songs" "99999" {}))))))))
 
 (let [result (run-tests)] (when (pos? (+ (:fail result) (:error result))) (System/exit 1)))

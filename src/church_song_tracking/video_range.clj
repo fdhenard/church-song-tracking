@@ -55,7 +55,7 @@
         (throw (ex-info "This selection changed. Reload before discarding OCR." {})))
       ;; Clear review proposals, not the reusable per-frame OCR cache or original video.
       (let [draft (when (:draft_data row) (edn/read-string (:draft_data row)))
-            kept (select-keys draft [:date :title :leader :preacher :i-played])]
+            kept (select-keys draft [:date :title :leader :preacher :electric-guitarist :i-played])]
         (sql/update! tx :vimeo_import_selection
           {:draft_data (pr-str kept) :extracted_data nil :trim_start_seconds 0 :trim_end_seconds nil
            :range_needs_ocr true :job_refresh_review false :job_token nil

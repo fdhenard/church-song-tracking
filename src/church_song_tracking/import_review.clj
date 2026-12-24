@@ -1,6 +1,7 @@
 (ns church-song-tracking.import-review
   "Drafts stay outside the library until a saved revision is explicitly approved."
-  (:require [church-song-tracking.musical-key :as musical-key]
+  (:require [church-song-tracking.guitarist :as guitarist]
+            [church-song-tracking.musical-key :as musical-key]
             [church-song-tracking.db :as db]
             [church-song-tracking.song-tags :as song-tags]
             [church-song-tracking.record-merge :as record-merge]
@@ -20,7 +21,7 @@
             [next.jdbc.sql :as sql]))
 
 (def service-fields
-  [[:date "Service date" :date] [:title "Service title" :text] [:i-played "I Played" :nullable-boolean]
+  [[:date "Service date" :date] [:title "Service title" :text] [:electric-guitarist "Electric guitarist" :electric-guitarist]
    [:leader "Song leader" :text] [:preacher "Preacher" :text] [:holiday "Occasion (optional)" :text]])
 (def sermon-fields
   [[:sermon-title "Sermon title" :text] [:sermon-scripture "Sermon scripture" :text] [:sermon-series "Sermon series" :text]
@@ -43,7 +44,14 @@
        (map-indexed #(assoc %2 :order (inc %1)))
        vec))
 
-(defn draft [selection] (if-let [s (:draft_data selection)] (edn/read-string (str s)) {:songs []}))
+(defn draft [selection]
+  (let [data (if-let [s (:draft_data selection)] (edn/read-string (str s)) {:songs []})]
+    (if (contains? data :i-played)
+      (-> data
+          (dissoc :i-played)
+          (assoc :electric-guitarist (if (#{true "true" "yes"} (:i-played data))
+                                       "Frank Henard (me)" "Review")))
+      data)))
 (defn selection [id]
   (sql/get-by-id (db/get-datasource) :vimeo_import_selection id vimeo/opts))
 (defn- locked [tx id revision]
@@ -275,7 +283,7 @@
           series (when-let [s (optional (:sermon-series data))] (ensure! tx :sermon_series {:name s}))
           holiday (when-let [s (optional (:holiday data))] (ensure! tx :holiday {:name s}))
           service-id (:id (sql/insert! tx :church_service
-                            {:date (:date data) :title (:title data) :i_played (variation/parse-guitar (:i-played data))
+                            {:date (:date data) :title (:title data) :electric_guitarist (guitarist/parse (:electric-guitarist data))
                              :link_vimeo (:vimeo_url row)
                              :vimeo_video_title (metadata/original-title row)
                              :preacher_id preacher :song_leader_id leader :sermon_series_id series :holiday_id holiday

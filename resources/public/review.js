@@ -280,6 +280,14 @@ if (draftForm && approveButton) {
 
 let importProgressTimer = null;
 let importProgressInFlight = false;
+document.getElementById('import-queue')?.addEventListener('click', event => {
+  const link = event.target.closest('a[href="/imports?browse=1"]');
+  if (!link || event.defaultPrevented || event.button !== 0 ||
+      event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  link.classList.add('vimeo-refreshing');
+  window.addEventListener('pageshow', () => link.classList.remove('vimeo-refreshing'), {once: true});
+});
+
 async function refreshImportProgress() {
   const queue = document.getElementById('import-queue');
   if (!queue || importProgressInFlight ||
@@ -558,7 +566,7 @@ async function enableReviewAutocomplete() {
 enableReviewAutocomplete();
 
 function reviewServiceDate(title) {
-  const match = title.match(/^\s*(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})\s*$/)
+  const match = title.match(/^\s*(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})\s*(?:[:-]?\s*live\s*stream\b.*)?$/i)
     || title.match(/\blive\s*stream\s*[:\-]?\s*(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})(?!\d)/i);
   if (!match) return '';
   const month = Number(match[1]), day = Number(match[2]);

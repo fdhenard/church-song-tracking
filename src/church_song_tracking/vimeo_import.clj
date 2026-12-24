@@ -95,7 +95,7 @@
                (date-only-title title))))
 
 (defn video-sort-key [{:keys [title url]}]
-  (let [date (or (date-only-title title)
+  (let [date (or (date-only-title (str/replace (or title "") #"(?i)\s*[:-]?\s*live\s*stream\b.*$" ""))
                  (parse-service-date
                    (re-find #"(?i)\blive\s*stream\s*[:\-]?\s*(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})(?!\d)" (or title ""))))
         id (or (some->> (re-find #"/([0-9]+)$" (or url "")) second bigint) 0N)]

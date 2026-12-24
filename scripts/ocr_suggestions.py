@@ -15,7 +15,7 @@ def timestamp(index):
 def service_date_from_title(title):
     date_pattern = r'(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})'
     title = title or ''
-    match = re.fullmatch(date_pattern, title.strip()) or re.search(
+    match = re.fullmatch(date_pattern + r'(?:\s*[:-]?\s*live\s*stream\b.*)?', title.strip(), re.I) or re.search(
         r'\blive\s*stream\s*[:\-]?\s*' + date_pattern + r'(?!\d)', title, re.I)
     if not match:
         return ''
